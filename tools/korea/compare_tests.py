@@ -7,7 +7,7 @@
 Each commit is unpacked once into sp-build:/work-t-<tree hash> with its submodules and its asset LFS files,
 then built with scons; the .ready marker makes later runs reuse it. A failure only the candidate has is
 rerun alone twice, and passing then marks it flaky instead of new. MISRA for opendbc_repo and panda runs
-on both commits when their pins differ, and only findings the base lacks count. Exit 1 on a new test
+on both commits when either pin differs, and only findings the base lacks count. Exit 1 on a new test
 failure or a new MISRA finding.
 
 Run from the Windows host (Python 3.10+, docker CLI). SP_CONTAINER and SP_VENV override the defaults below.
@@ -134,11 +134,13 @@ def main() -> int:
 
   l_base, l_cand = gitlinks(base), gitlinks(cand)
   new_misra = Counter()
-  for repo in MISRA:
-    if l_base.get(repo) != l_cand.get(repo):
+  # panda's MISRA run includes opendbc's safety headers, so either pin moving checks both
+  if any(l_base.get(repo) != l_cand.get(repo) for repo in MISRA):
+    for repo in MISRA:
       before, after = misra(d_base, repo), misra(d_cand, repo)
       new_misra += after - before
-      print(f"MISRA {repo}: {sum(after.values())} findings, {sum((after - before).values())} new (log {d_cand}/{repo}/.misra.log)")
+      counts = f"{sum(before.values())} -> {sum(after.values())} findings, {sum((after - before).values())} new"
+      print(f"MISRA {repo}: {counts} (log {d_cand}/{repo}/.misra.log)")
   for (path, rule), n in new_misra.items():
     print(f"  NEW MISRA {rule} x{n} in {path}")
   return 1 if new or new_misra else 0
