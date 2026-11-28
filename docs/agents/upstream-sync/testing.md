@@ -1,0 +1,37 @@
+# Testing
+
+## Compare against korea-dev
+
+```sh
+python tools/korea/compare_tests.py korea-dev <candidate>
+python tools/korea/compare_tests.py korea-dev WORKTREE    # HEAD plus tracked edits
+```
+
+Run it from the Windows host. It unpacks each commit once into `sp-build:/work-t-<tree hash>` with its submodules, asset LFS files and a scons build, then runs the main set and the opendbc safety tests. Failures only the candidate has are rerun alone twice; passing marks them flaky. MISRA runs on both commits when the opendbc_repo or panda pin moves, and only new findings count. Exit 0 means nothing new. Two fresh commits take about 11 minutes; reruns reuse the builds.
+
+Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
+
+- scons exits 2: `driving_tinygrad.pkl` and `dmonitoring_model_tinygrad.pkl` do not compile in the container. No test in the set needs them.
+- 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`.
+
+Each tree takes several GB inside `docker_data.vhdx`, which lives on C:; on 2026-11-10 and 2026-11-28 a full C: broke Docker (`Input/output error`). Remove trees you no longer compare against: `docker exec sp-build bash -c 'rm -rf /work-t-*'`. Deleting inside the container does not shrink the vhdx.
+
+## sp-build
+
+- Docker container `sp-build`, Ubuntu 24.04. The Windows host has no openpilot Python env. The venv is `/work-cm1109/.venv`.
+- `tools/test_runner.py` turns warnings into errors (`-W error` by default). A set that passes only with `-W default` hides a bug; fix the warning.
+- From Git Bash, `export MSYS_NO_PATHCONV=1` before docker commands with container paths, or `/work` becomes `C:/Program Files/Git/work`. compare_tests.py calls docker directly and needs no such setting.
+- Left out of the main set: `openpilot/sunnypilot/modeld_v2` and `openpilot/sunnypilot/models` (they hang or need the big models). Other hangs seen: `test_locationd test_params_gps`, when a forked locationd inherits the params lock (kill the run, rerun the rest by ID), and `sensord`.
+- Known flaky: opendbc `test_nissan` `test_acc_buttons` under `-j16`; it passes alone.
+- Never `pkill -f` a pattern that also appears in your own `bash -c` string: it kills your shell (exit 137).
+- Generate files in the container and `docker exec ... cat` them back; Windows Python writes CRLF.
+
+## MISRA
+
+The checks are opendbc `opendbc/safety/tests/misra/test_misra.sh` and panda `tests/misra/test_misra.sh`, with cppcheck 2.21 in the venv. Reinstall it with:
+
+```sh
+uv pip install --python /work-cm1109/.venv/bin/python "cppcheck @ git+https://github.com/commaai/dependencies.git@release-cppcheck#subdirectory=cppcheck"
+```
+
+compare_tests.py runs both scripts in the unpacked copy, with a throwaway git repo (the scripts diff their tables with git) and a stub opendbc `setup.sh` (the real one runs `uv sync`). At `fa9a8f9de` there are three findings, all in Tesla code from dzid26: `modes/tesla.h:116` rule 10.4, `ignition.h:63` rule 10.4, and `ignition.h:17` variableScope. Panda also reports two `uninitvar` in `board/drivers/self_test.h`.

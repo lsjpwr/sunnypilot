@@ -23,6 +23,10 @@ Before assigning a triage role, read `docs/agents/triage-labels.md` for its labe
 
 Before exploring domain behavior or changing its terminology, read `docs/agents/domain.md`.
 
+### Upstream sync
+
+Before reviewing, merging, testing, or pushing commaai, sunnypilot, or fork changes into korea-dev, read `docs/agents/upstream-sync.md`.
+
 ### Device updates
 
 Before downloading, installing, or troubleshooting an update on a comma device, read `docs/agents/device-updates.md`. Use pinned shallow downloads and the documented tinygrad exclusions; preserve the active checkout and respect the requested download/install scope.

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Run the korea-dev test set on two commits in sp-build and report what the second one breaks.
+
+  python tools/korea/compare_tests.py <base> <candidate>
+  python tools/korea/compare_tests.py <base> WORKTREE    # HEAD plus tracked edits, via git stash create
+
+Each commit is unpacked once into sp-build:/work-t-<tree hash> with its submodules and its asset LFS files,
+then built with scons; the .ready marker makes later runs reuse it. A failure only the candidate has is
+rerun alone twice, and passing then marks it flaky instead of new. MISRA for opendbc_repo and panda runs
+on both commits when their pins differ, and only findings the base lacks count. Exit 1 on a new test
+failure or a new MISRA finding.
+
+Run from the Windows host (Python 3.10+, docker CLI). SP_CONTAINER and SP_VENV override the defaults below.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tarfile
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deploy_diff import fetch, git, gitlinks, lfs_files, object_path
+
+CONTAINER = os.environ.get("SP_CONTAINER", "sp-build")
+VENV = os.environ.get("SP_VENV", "/work-cm1109/.venv")
+ASSETS = "openpilot/selfdrive/assets/"
+# modeld_v2 and models hang or need the big models; see docs/agents/upstream-sync/testing.md
+MAIN = " ".join(("$(ls -d openpilot/sunnypilot/*/ | grep -v -E 'modeld_v2|/models/')", "openpilot/selfdrive/controls",
+                 "openpilot/selfdrive/test/longitudinal_maneuvers", "openpilot/common/tests/test_params.py",
+                 "openpilot/system/hardware", "openpilot/selfdrive/ui/mici/tests"))
+SAFETY = "opendbc_repo/opendbc/safety/tests"
+MISRA = {"opendbc_repo": "opendbc/safety/tests/misra/test_misra.sh", "panda": "tests/misra/test_misra.sh"}
+FAILED = re.compile(r"^ (?:ERROR|FAILED) (\S+)", re.M)
+FINDING = re.compile(r"^(/\S+?):\d+:\d+: (?:style|error|warning): .*?\[([\w.-]+)\]$", re.M)
+
+
+def sh(d: str, cmd: str, sub: str = "") -> subprocess.CompletedProcess:
+  """Run cmd in the tree d (in its subdirectory sub), with d's packages first on PYTHONPATH."""
+  env = f"cd {d}/{sub} && export PATH={VENV}/bin:$PATH PYTHONPATH={d}:{d}/opendbc_repo:{d}/panda && "
+  return subprocess.run(["docker", "exec", CONTAINER, "bash", "-lc", env + cmd], capture_output=True, encoding="utf-8", errors="replace")
+
+
+def unpack(src_cmd: list[str], dst: str) -> None:
+  src = subprocess.Popen(src_cmd, stdout=subprocess.PIPE, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
+  subprocess.run(["docker", "exec", "-i", CONTAINER, "bash", "-c", f"mkdir -p {dst} && tar -xf - -C {dst}"], stdin=src.stdout, check=True)
+  src.stdout.close()
+  if src.wait():
+    sys.exit(f"{' '.join(src_cmd)} failed; a missing submodule commit needs: git -C <path> fetch origin <sha>")
+
+
+def prepare(sha: str) -> str:
+  # keyed by tree: WORKTREE makes a new stash commit every run, and each tree costs GBs on the Docker disk
+  d = f"/work-t-{git('rev-parse', f'{sha}^{{tree}}').strip()[:9]}"
+  if sh("", f"test -e {d}/.ready").returncode == 0:
+    return d
+  subprocess.run(["docker", "exec", CONTAINER, "rm", "-rf", d], check=True)
+  unpack(["git", "archive", sha], d)
+  for path, link in gitlinks(sha).items():
+    unpack(["git", "-C", path, "archive", link], f"{d}/{path}")
+
+  fetch(sha, [ASSETS])  # UI tests read the real PNGs; pointer files fail with ZeroDivisionError
+  tar = subprocess.Popen(["docker", "exec", "-i", CONTAINER, "tar", "-xf", "-", "-C", d], stdin=subprocess.PIPE)
+  with tarfile.open(fileobj=tar.stdin, mode="w|") as out:
+    for f in lfs_files(sha):
+      if f["name"].startswith(ASSETS) and object_path(f["oid"]).is_file():
+        out.add(object_path(f["oid"]), arcname=f["name"])
+  tar.stdin.close()
+  tar.wait()
+
+  built = sh(d, "scons -j$(nproc) -k > .scons.log 2>&1; echo $?").stdout.strip()
+  print(f"{sha[:9]}: unpacked into {d}, scons exit {built} (log {d}/.scons.log)", flush=True)
+  sh(d, "touch .ready")
+  return d
+
+
+def run_tests(d: str) -> tuple[set[str], str]:
+  summary = []
+  for name, cmd in (("main", f"xvfb-run -a python tools/test_runner.py -j 16 {MAIN}"),
+                    ("safety", f"python tools/test_runner.py -j 16 {SAFETY}")):
+    out = sh(d, f"timeout 1800 {cmd} > .t_{name}.log 2>&1; echo exit $? - $(tail -1 .t_{name}.log)").stdout.strip()
+    summary.append(f"{name} {out}")
+  logs = sh(d, "cat .t_main.log .t_safety.log").stdout
+  return set(FAILED.findall(logs)), "; ".join(summary)
+
+
+def passes_alone(d: str, test_id: str) -> bool:
+  for _ in range(2):
+    last = sh(d, f"timeout 600 python tools/test_runner.py -j 1 {test_id} 2>&1 | tail -1").stdout
+    if " passed" in last and not re.search(r"\d+ (failed|error)", last):
+      return True
+  return False
+
+
+def misra(d: str, repo: str) -> Counter:
+  """(file, rule) -> count of the MISRA findings test_misra.sh prints."""
+  # test_misra.sh diffs its tables with git, and opendbc's sources setup.sh, which runs uv sync: give the
+  # unpacked copy a throwaway repo and a setup.sh that only sets PYTHONPATH
+  sh(d, "[ -d .git ] || { git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm snapshot; }", repo)
+  if repo == "opendbc_repo":
+    sh(d, """printf '%s\n' '#!/bin/bash' 'BASEDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"' 'export PYTHONPATH=$BASEDIR' > opendbc_repo/setup.sh""")
+  sh(d, f"SKIP_BUILD=1 timeout 1800 bash {MISRA[repo]} > .misra.log 2>&1", repo)
+  log = sh(d, "cat .misra.log", repo).stdout
+  if foreign := {p for p, _ in FINDING.findall(log) if not p.startswith(d + "/")}:
+    sys.exit(f"MISRA in {d}/{repo} checked files outside the tree: {sorted(foreign)[:3]}")
+  return Counter((path.removeprefix(d + "/"), rule) for path, rule in FINDING.findall(log))
+
+
+def main() -> int:
+  parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+  parser.add_argument("base")
+  parser.add_argument("candidate")
+  args = parser.parse_args()
+  os.chdir(git("rev-parse", "--show-toplevel").strip())
+
+  base = git("rev-parse", args.base).strip()
+  cand = (git("stash", "create").strip() or git("rev-parse", "HEAD").strip()) if args.candidate == "WORKTREE" \
+    else git("rev-parse", args.candidate).strip()
+  d_base, d_cand = prepare(base), prepare(cand)
+
+  f_base, s_base = run_tests(d_base)
+  print(f"base {base[:9]}: {s_base}", flush=True)
+  f_cand, s_cand = run_tests(d_cand)
+  print(f"candidate {cand[:9]}: {s_cand}", flush=True)
+
+  only_cand = sorted(f_cand - f_base)
+  flaky = [t for t in only_cand if passes_alone(d_cand, t)]
+  new = [t for t in only_cand if t not in flaky]
+  print(f"fixed by the candidate: {len(f_base - f_cand)}; failing in both: {len(f_base & f_cand)}")
+  print(f"flaky (passed alone): {', '.join(flaky) or 'none'}")
+  print("NEW FAILURES:\n  " + "\n  ".join(new) if new else "new failures: none")
+
+  l_base, l_cand = gitlinks(base), gitlinks(cand)
+  new_misra = Counter()
+  for repo in MISRA:
+    if l_base.get(repo) != l_cand.get(repo):
+      before, after = misra(d_base, repo), misra(d_cand, repo)
+      new_misra += after - before
+      print(f"MISRA {repo}: {sum(after.values())} findings, {sum((after - before).values())} new (log {d_cand}/{repo}/.misra.log)")
+  for (path, rule), n in new_misra.items():
+    print(f"  NEW MISRA {rule} x{n} in {path}")
+  return 1 if new or new_misra else 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())
