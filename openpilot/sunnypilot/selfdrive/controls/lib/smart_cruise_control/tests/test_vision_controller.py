@@ -206,4 +206,12 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
       assert self.scc_v.max_pred_lat_acc < th
       assert self.scc_v.state == VisionState.enabled
 
+  def test_straight_plan_sets_no_speed_limit(self):
+    mdl = generate_modelV2()
+    mdl.modelV2.orientationRate.z = [0.0 for _ in ModelConstants.T_IDXS]
+    self.sm["modelV2"] = mdl.modelV2
+
+    self.scc_v.update(self.sm, True, False, float(MIN_V + 5.0), 0.0, 0.0)  # warnings are errors under test_runner
+    assert self.scc_v.v_target == float('inf')
+
   # TODO-SP: mock modelV2 data to test other states
