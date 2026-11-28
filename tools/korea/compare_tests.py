@@ -10,11 +10,14 @@ rerun alone twice, and passing then marks it flaky instead of new. MISRA for ope
 on both commits when either pin differs, and only findings the base lacks count. Exit 1 on a new test
 failure or a new MISRA finding.
 
-Run from the Windows host (Python 3.10+, docker CLI). SP_CONTAINER and SP_VENV override the defaults below.
+Other /work-t-* trees are removed first, and the run stops when the drive holding docker_data.vhdx has less
+than MIN_FREE_GB free. Run from the Windows host (Python 3.10+, docker CLI). SP_CONTAINER, SP_VENV and
+SP_DOCKER_DISK override the defaults below.
 """
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -25,6 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from deploy_diff import fetch, git, gitlinks, lfs_files, object_path
 
 CONTAINER = os.environ.get("SP_CONTAINER", "sp-build")
+# the folder holding docker_data.vhdx: the vhdx only grows, so the drive under it is what fills up
+DOCKER_DISK = os.environ.get("SP_DOCKER_DISK", r"E:\dev\docker_images")
+MIN_FREE_GB = 20
 VENV = os.environ.get("SP_VENV", "/work-cm1109/.venv")
 ASSETS = "openpilot/selfdrive/assets/"
 # modeld_v2 and models hang or need the big models; see docs/agents/upstream-sync/testing.md
@@ -51,9 +57,24 @@ def unpack(src_cmd: list[str], dst: str) -> None:
     sys.exit(f"{' '.join(src_cmd)} failed; a missing submodule commit needs: git -C <path> fetch origin <sha>")
 
 
+def tree_dir(sha: str) -> str:
+  # keyed by tree: WORKTREE makes a new stash commit every run
+  return f"/work-t-{git('rev-parse', f'{sha}^{{tree}}').strip()[:9]}"
+
+
+def make_room(keep: set[str]) -> None:
+  """Drop the trees this run does not compare (about 3 GB each), then require MIN_FREE_GB on the Docker disk."""
+  for d in sh("", "ls -d /work-t-* 2>/dev/null").stdout.split():
+    if d not in keep:
+      subprocess.run(["docker", "exec", CONTAINER, "rm", "-rf", d], check=True)
+      print(f"removed {d}")
+  free = shutil.disk_usage(DOCKER_DISK).free / 1e9
+  if free < MIN_FREE_GB:
+    sys.exit(f"{free:.0f} GB free under {DOCKER_DISK}, below {MIN_FREE_GB} GB: each new tree grows docker_data.vhdx by about 3 GB")
+
+
 def prepare(sha: str) -> str:
-  # keyed by tree: WORKTREE makes a new stash commit every run, and each tree costs GBs on the Docker disk
-  d = f"/work-t-{git('rev-parse', f'{sha}^{{tree}}').strip()[:9]}"
+  d = tree_dir(sha)
   if sh("", f"test -e {d}/.ready").returncode == 0:
     return d
   subprocess.run(["docker", "exec", CONTAINER, "rm", "-rf", d], check=True)
@@ -118,6 +139,7 @@ def main() -> int:
   base = git("rev-parse", args.base).strip()
   cand = (git("stash", "create").strip() or git("rev-parse", "HEAD").strip()) if args.candidate == "WORKTREE" \
     else git("rev-parse", args.candidate).strip()
+  make_room({tree_dir(base), tree_dir(cand)})
   d_base, d_cand = prepare(base), prepare(cand)
 
   f_base, s_base = run_tests(d_base)

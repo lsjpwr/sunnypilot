@@ -14,7 +14,13 @@ Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
 - scons exits 2: `driving_tinygrad.pkl` and `dmonitoring_model_tinygrad.pkl` do not compile in the container. No test in the set needs them.
 - 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`.
 
-Each tree takes several GB inside `docker_data.vhdx`. It lives in `E:\dev\docker_images\DockerDesktopWSL\disk` since 2026-11-28; on C: it filled the drive twice and broke Docker (`Input/output error`). Remove trees you no longer compare against: `docker exec sp-build bash -c 'rm -rf /work-t-*'`. Deleting inside the container does not shrink the vhdx.
+Each tree takes about 3 GB inside `docker_data.vhdx`, which only grows. The script removes every other `/work-t-*` tree before it starts, and stops when the drive under `SP_DOCKER_DISK` (default `E:\dev\docker_images`, where the vhdx lives since 2026-11-28) has less than 20 GB free. On C:, the vhdx filled the drive twice and broke Docker (`Input/output error`).
+
+After changing the script, rerun the known answer: `compare_tests.py 8422adbfb 0700a230b` must report at least 30 fixed by the candidate (a flaky base test can add one), 12 failing in both, no new failures, and MISRA opendbc 1 -> 1 and panda 5 -> 5 findings with 0 new.
+
+## Lint
+
+Run ruff on the host at the version `uv.lock` pins: `uvx ruff@<version> check <files>`. The host's own `ruff` is older and cannot parse the repo's rule list. The main checkout and opendbc each have a local `.git/hooks/pre-commit` (not in the repo) that runs it on the staged Python files.
 
 ## sp-build
 
