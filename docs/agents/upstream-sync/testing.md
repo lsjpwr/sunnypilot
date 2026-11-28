@@ -14,7 +14,7 @@ Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
 - scons exits 2: `driving_tinygrad.pkl` and `dmonitoring_model_tinygrad.pkl` do not compile in the container. No test in the set needs them.
 - 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`.
 
-Each tree takes several GB inside `docker_data.vhdx`, which lives on C:; on 2026-11-10 and 2026-11-28 a full C: broke Docker (`Input/output error`). Remove trees you no longer compare against: `docker exec sp-build bash -c 'rm -rf /work-t-*'`. Deleting inside the container does not shrink the vhdx.
+Each tree takes several GB inside `docker_data.vhdx`. It lives in `E:\dev\docker_images\DockerDesktopWSL\disk` since 2026-11-28; on C: it filled the drive twice and broke Docker (`Input/output error`). Remove trees you no longer compare against: `docker exec sp-build bash -c 'rm -rf /work-t-*'`. Deleting inside the container does not shrink the vhdx.
 
 ## sp-build
 
