@@ -29,5 +29,6 @@ Fill the LFS files of the merged tree with `python tools/korea/deploy_diff.py --
 
 - Its opendbc and panda: the lsjpwr forks with the safety-struct port, not commaai's pins. A commaai safety change needs porting to the struct first.
 - LFS files deploy_diff reports missing upstream.
+- The `fetchexclude` line in `.lfsconfig` that leaves out the Chestnut model (device-updates/policy.md).
 - tinygrad at sunnypilot's pin, until a bump is tested on the device.
 - Behaviour choices the user made in an earlier sync. When upstream changes that code again (a revert, a re-land), ask again.

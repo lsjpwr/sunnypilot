@@ -8,6 +8,7 @@ Develop against commaai/sunnypilot updates while preserving the required korea, 
 - Keep submodules at the superproject's gitlinks. `git submodule update --remote` selects a different version and is not this workflow. Keep required Tesla/MADS changes and the existing upstream/fork URLs.
 - For tinygrad, combine `--filter=blob:none` with sparse checkout patterns `/*` and `!/test/mockgpu/`. Set the patterns before checking out the target commit. A shallow clone alone still downloads the large test fixtures in that commit.
 - Exclude only audited runtime-independent files. Other test folders remain until their runtime/build dependencies are checked. Keep model files, LFS integrity checks, calibration, panda firmware, and AGNOS verification.
+- One model file is left out: `.lfsconfig` sets `lfs.fetchexclude` to `big_driving_tinygrad.pkl` (765 MB, the Chestnut eGPU model), so `lfs.py pull` keeps its pointer. The device has no Chestnut (deviceState `chestnutPresent` false), and `chestnut_compiled()` reads a file of 1 KB or less as not compiled, so modeld never selects the big model. sunnypilot's CI leaves out the same file. A device with a Chestnut needs the line removed. A `lfs.fetchexclude` in the device's git config overrides `.lfsconfig`.
 - Reuse completed LFS objects and already-recorded AGNOS partitions. Retain existing cached Git packs; shallow fetching does not automatically reclaim their disk space. No history rewrite or new snapshot fork is required.
 
 ## Normal workflow

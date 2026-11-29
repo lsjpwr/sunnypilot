@@ -2,7 +2,8 @@
 """What moving a comma device from one commit to another downloads and flashes.
 
   python tools/korea/deploy_diff.py <from> <to>
-      AGNOS version and changed partitions, submodule pins, the LFS objects <to> adds,
+      AGNOS version and changed partitions, submodule pins, the LFS objects <to> adds (less the files
+      its .lfsconfig fetchexclude leaves as pointers),
       and whether the LFS servers in <to>'s and <from>'s .lfsconfig have each of them.
       Exit 1 when one is missing: the device's LFS download, and so the update, would fail.
 
@@ -13,6 +14,7 @@
 Stdlib only, so it runs with the Windows host's Python as well as in sp-build.
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 import posixpath
@@ -20,7 +22,7 @@ import re
 import subprocess
 import sys
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 AGNOS_MANIFESTS = ("openpilot/common/hardware/comma/agnos.json", "openpilot/system/hardware/tici/agnos.json",
                    "system/hardware/tici/agnos.json")
@@ -88,6 +90,22 @@ def lfs_files(rev: str) -> list[dict]:
 
 def lfs_url(rev: str) -> str:
   return git("config", "--blob", f"{rev}:.lfsconfig", "lfs.url").strip().rstrip("/")
+
+
+def lfs_exclude(rev: str) -> str:
+  return git("config", "--blob", f"{rev}:.lfsconfig", "--default", "", "--get", "lfs.fetchexclude").strip()
+
+
+def excluded(name: str, patterns: str) -> bool:
+  # lfs.py's matcher: a pattern matches the path or a parent, and one without "/" any path component
+  for pattern in filter(None, patterns.split(",")):
+    pattern = pattern.strip().lstrip("/").rstrip("/")
+    paths = [name, *(str(p) for p in PurePosixPath(name).parents)]
+    if "/" not in pattern:
+      paths.extend(PurePosixPath(name).parts)
+    if pattern and any(fnmatch.fnmatchcase(path, pattern) for path in paths):
+      return True
+  return False
 
 
 def object_path(oid: str) -> Path:
@@ -158,12 +176,16 @@ def report(old: str, new: str) -> int:
   print("Submodules: " + ("; ".join(moved) if moved else "unchanged"))
 
   have = {f["oid"] for f in lfs_files(old)}
-  added = {}
+  exclude = lfs_exclude(new)
+  added, skipped = {}, {}
   for f in lfs_files(new):
     if f["oid"] not in have:
-      added.setdefault(f["oid"], f)
+      (skipped if excluded(f["name"], exclude) else added).setdefault(f["oid"], f)
   total = sum(f["size"] for f in added.values())
   print(f"LFS: {len(added)} new objects, {total / MB:.1f} MB")
+  for oid, f in skipped.items():
+    if oid not in added:
+      print(f"  left as a pointer by lfs.fetchexclude: {f['name']} ({f['size'] / MB:.1f} MB)")
   if not added:
     return 0
   for f in sorted(added.values(), key=lambda f: -f["size"])[:8]:

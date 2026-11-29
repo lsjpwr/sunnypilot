@@ -3,3 +3,5 @@
 	pushurl = https://huggingface.co/sunnypilot/sunnypilot-lfs.git/info/lfs
 
 	locksverify = false
+	# korea-dev's device has no Chestnut eGPU, and modeld reads a big model of 1 KB or less (this pointer) as not compiled
+	fetchexclude = openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl
