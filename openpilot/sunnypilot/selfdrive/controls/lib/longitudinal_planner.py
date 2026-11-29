@@ -36,7 +36,6 @@ class LongitudinalPlannerSP:
     self.events_sp = EventsSP()
     self.resolver = SpeedLimitResolver()
     self.scc = SmartCruiseControl()
-    self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP, CP_SP)
     self.stop_distance = StopDistanceController(mpc)
     self.long_cost_tuning = LongCostTuningController(mpc)
@@ -81,8 +80,9 @@ class LongitudinalPlannerSP:
     return self.output_v_target, self.output_a_target
 
   def _update_curve_speed(self) -> None:
-    # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
-    scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
+    # korea-dev: the e2e curve offset steps aside only while SCC vision is slowing for a curve, not whenever
+    # it is enabled (upstream), so curves below its threshold keep the offset (the user chose this on 2026-11-29)
+    scc_curves = self.scc.vision.is_active and self.openpilot_longitudinal
     if scc_curves != isinstance(self.curve_speed, NoCurveSpeed):
       self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
 

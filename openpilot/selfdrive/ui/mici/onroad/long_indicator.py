@@ -15,7 +15,7 @@ class LongIndicator(Widget):
                    (self._texture('distance_2', 40, 9), 138), (self._texture('distance_3', 48, 10), 155)]
     self._lit_filters = [FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in self._icons]
     self._alpha_filter = FirstOrderFilter(np.zeros(2), 0.05, 1 / gui_app.target_fps)
-    self._status = StatusFade(0.1)
+    self._status = StatusFade(0.1, fold=False)  # LAT_ONLY must stay apart to dim the bars
     self._txt_speed_dial = self._texture('speed_dial', 56, 48)
     self._should_draw = self._has_lead = False
 

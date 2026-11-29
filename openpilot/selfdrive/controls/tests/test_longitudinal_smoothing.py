@@ -13,6 +13,7 @@ from openpilot.selfdrive.controls.lib.accel_boost import get_accel_boost
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import ACCEL_BOOST_BUILD
 
 
 class TestLongitudinalSmoothing(OpenpilotTestCase):
@@ -65,6 +66,20 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
     for cycle, (previous, current) in enumerate(zip(targets, targets[1:], strict=False), start=1):
       self.assertLessEqual(abs(current - previous), 1.05 * DT_MDL,
                            f"Vision-only acceleration jumped {previous:.6f} -> {current:.6f} m/s^2 on cycle {cycle}")
+
+  def test_planner_reset_clears_accel_boost_sp(self):
+    Params().put_bool("AccelBoostSP", True, block=True)
+    planner, sm = self._planner_and_sm(60.0, False, 0.5)
+    sm["modelV2"].meta.disengagePredictions.brakePressProbs = [0.0, 0.0]
+    for _ in range(40):
+      planner.update(sm)
+    self.assertGreater(planner.accel_boost_sp.boost, 0.1)
+
+    # a gas override turns longControlState off while selfdriveState stays enabled
+    sm["controlsState"].longControlState = "off"
+    planner.update(sm)
+    self.assertLessEqual(planner.accel_boost_sp.boost, ACCEL_BOOST_BUILD * DT_MDL + 1e-9,
+                         "the boost must ramp back in after an override, not return at full strength")
 
   def test_stronger_e2e_braking_applies_immediately_during_recovery(self):
     planner, sm = self._planner_and_sm(90.0, False, 3.5)

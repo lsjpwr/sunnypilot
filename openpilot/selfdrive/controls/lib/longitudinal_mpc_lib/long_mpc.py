@@ -342,7 +342,8 @@ class LongitudinalMpc:
     a_radar = a_lead * np.exp(-a_lead_tau * (T_IDXS**2) / 2.)
     radar_xv = self.integrate_lead(x_lead, v_lead, a_radar)
 
-    if model_lead is not None and model_prob > 0.5:
+    # korea-dev: radard lifts a DAS-confirmed lead's modelProb to 0.51; fuse only on the model's own confidence
+    if model_lead is not None and model_prob > 0.5 and model_lead.prob > 0.5:
       a_model = np.interp(T_IDXS, ModelConstants.LEAD_T_IDXS, np.clip(model_lead.a, -10., CLIP_MODEL_LEAD_ACCEL))
       a_lead_traj = np.clip(a_model + (a_lead - a_model[0]) * RADAR_RESIDUAL_W, -10., np.maximum(a_radar, CLIP_MODEL_LEAD_ACCEL))
       lead_xv = self.integrate_lead(x_lead, v_lead, a_lead_traj)

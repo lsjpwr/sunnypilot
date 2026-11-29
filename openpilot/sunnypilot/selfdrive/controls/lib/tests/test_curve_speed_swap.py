@@ -14,15 +14,15 @@ from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, NoCurveSpeed
 
 
-def _planner(vision_enabled: bool, openpilot_longitudinal: bool):
-  return SimpleNamespace(scc=SimpleNamespace(vision=SimpleNamespace(enabled=vision_enabled)),
+def _planner(vision_active: bool, openpilot_longitudinal: bool):
+  return SimpleNamespace(scc=SimpleNamespace(vision=SimpleNamespace(enabled=True, is_active=vision_active)),
                          openpilot_longitudinal=openpilot_longitudinal, curve_speed=CurveSpeed(DT_MDL), dt=DT_MDL)
 
 
 class TestCurveSpeedSwap(OpenpilotTestCase):
   @parameterized.expand([(True, True, NoCurveSpeed), (True, False, CurveSpeed), (False, True, CurveSpeed), (False, False, CurveSpeed)])
-  def test_swap(self, vision_enabled, openpilot_longitudinal, expected):
-    planner = _planner(vision_enabled, openpilot_longitudinal)
+  def test_swap(self, vision_active, openpilot_longitudinal, expected):
+    planner = _planner(vision_active, openpilot_longitudinal)
     LongitudinalPlannerSP._update_curve_speed(planner)
     self.assertIsInstance(planner.curve_speed, expected)
 
@@ -34,7 +34,12 @@ class TestCurveSpeedSwap(OpenpilotTestCase):
   def test_toggle_back_restores_upstream(self):
     planner = _planner(True, True)
     LongitudinalPlannerSP._update_curve_speed(planner)
-    planner.scc.vision.enabled = False
+    planner.scc.vision.is_active = False
+    LongitudinalPlannerSP._update_curve_speed(planner)
+    self.assertIsInstance(planner.curve_speed, CurveSpeed)
+
+  def test_enabled_but_inactive_keeps_the_offset(self):
+    planner = _planner(False, True)  # SCC vision on, but no curve it slows for
     LongitudinalPlannerSP._update_curve_speed(planner)
     self.assertIsInstance(planner.curve_speed, CurveSpeed)
 

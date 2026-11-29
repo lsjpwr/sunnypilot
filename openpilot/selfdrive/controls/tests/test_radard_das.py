@@ -1,3 +1,7 @@
+from types import SimpleNamespace
+
+import numpy as np
+
 from openpilot.cereal import custom, messaging
 from opendbc.car.structs import car
 from opendbc.car.tesla.values import DAS_CUTIN_TRACK_ID_BASE, TeslaFlags
@@ -138,3 +142,25 @@ class TestRadardOtherCars(OpenpilotTestCase):
         sm.step(20.0, (0.0, 0.0))
         rd.update(sm, radar_data((5, 30.0, 0.0)))
         assert list(rd.tracks) == [5]
+
+
+class TestDasLeadFusion(OpenpilotTestCase):
+  """#39445 fuses the model's lead acceleration when modelProb > 0.5. radard lifts a DAS-confirmed lead to
+  DAS_CONFIRMED_PROB to pass get_lead's gate; that lift must not also pass the fusion gate."""
+
+  def _process(self, model_prob):
+    from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc
+    from openpilot.selfdrive.modeld.constants import ModelConstants
+    mpc = LongitudinalMpc.__new__(LongitudinalMpc)  # process_lead reads only the ego state
+    mpc.x0 = np.array([0.0, 25.0, 0.0])
+    radar = SimpleNamespace(present=True, dRel=40.0, vLead=25.0, aLeadK=0.0, aLeadTau=1.5, modelProb=DAS_CONFIRMED_PROB)
+    model = SimpleNamespace(prob=model_prob, a=[2.0] * len(ModelConstants.LEAD_T_IDXS))
+    return mpc.process_lead(model, radar), mpc.process_lead(None, radar)
+
+  def test_low_model_prob_keeps_the_radar_trajectory(self):
+    fused, radar_only = self._process(0.3)
+    np.testing.assert_allclose(fused, radar_only)
+
+  def test_confident_model_lead_is_fused(self):
+    fused, radar_only = self._process(0.9)
+    self.assertFalse(np.allclose(fused, radar_only))

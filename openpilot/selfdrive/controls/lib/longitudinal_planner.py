@@ -78,6 +78,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.output_a_target = np.clip(sm['carState'].aEgo, ACCEL_MIN, ACCEL_MAX)
       self.a_cruise = self.output_a_target
       self.accel_boost.reset()
+      self.accel_boost_sp.reset()
       self.curve_speed.reset()
 
     # Prevent divergence, smooth in current v_ego
