@@ -96,7 +96,6 @@ class TestCruiseMinClosedLoop(OpenpilotTestCase):
     self.assertLessEqual(arrive, target + ARRIVAL_MARGIN_KPH)
 
   def test_upstream_curve_braking_yields_to_an_active_scc(self):
-    Params().put_bool("AccelBoostSP", False, block=True)
     CP = CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y)
     CP_SP = CarInterface.get_non_essential_params_sp(CP, CAR.TESLA_MODEL_Y)
     CP.openpilotLongitudinalControl = True

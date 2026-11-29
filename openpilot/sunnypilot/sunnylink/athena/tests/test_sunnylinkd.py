@@ -225,7 +225,7 @@ class TestGetParams(OpenpilotTestCase):
 class TestSunnylinkdRpcValidators(OpenpilotTestCase):
   """commaai #39190 rejects any RPC param without a passing validator; korea-dev keys must still get through."""
   KEYS = ["KoreaCameraExclude", "KoreaCameraExcludeCount", "KoreaTeslaRefreshToken", "PhoneBridgeEnabled",
-          "UpdaterManualOnly", "StopDistance", "TeslaDasLeadConfirm", "AccelBoostSP", "GithubLogRepo"]
+          "UpdaterManualOnly", "StopDistance", "TeslaDasLeadConfirm", "GithubLogRepo"]
 
   def setUp(self):
     super().setUp()
@@ -238,7 +238,7 @@ class TestSunnylinkdRpcValidators(OpenpilotTestCase):
 
   def test_our_keys_pass_save_validation(self):
     value = base64.b64encode(b"1").decode()
-    sunnylinkd.dispatcher["saveParams"](params_to_update={k: value for k in self.KEYS}, compression=False)
+    sunnylinkd.dispatcher["saveParams"](params_to_update=dict.fromkeys(self.KEYS, value), compression=False)
     # validation passed; the denylists inside saveParams still decide what is written
     self.assertIn("KoreaCameraExclude", self.saved)
     self.assertNotIn("GithubLogRepo", self.saved)

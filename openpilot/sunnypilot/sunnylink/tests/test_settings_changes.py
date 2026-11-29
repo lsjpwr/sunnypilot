@@ -12,6 +12,7 @@ and additive — they do not replace the broader test_settings_schema.py.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import json
 import os
@@ -212,7 +213,7 @@ class TestValidator(OpenpilotTestCase):
   def test_validator_accepts_real_json(self):
     """settings_ui.json validates against settings_ui.schema.json."""
     try:
-      import jsonschema
+      jsonschema = importlib.import_module("jsonschema")
     except ImportError:
       self.skipTest("jsonschema not installed")
     with open(DEFINITION_PATH) as f:

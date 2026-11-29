@@ -13,7 +13,6 @@ from openpilot.selfdrive.controls.lib.accel_boost import get_accel_boost
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import ACCEL_BOOST_BUILD
 
 
 class TestLongitudinalSmoothing(OpenpilotTestCase):
@@ -67,20 +66,6 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
       self.assertLessEqual(abs(current - previous), 1.05 * DT_MDL,
                            f"Vision-only acceleration jumped {previous:.6f} -> {current:.6f} m/s^2 on cycle {cycle}")
 
-  def test_planner_reset_clears_accel_boost_sp(self):
-    Params().put_bool("AccelBoostSP", True, block=True)
-    planner, sm = self._planner_and_sm(60.0, False, 0.5)
-    sm["modelV2"].meta.disengagePredictions.brakePressProbs = [0.0, 0.0]
-    for _ in range(40):
-      planner.update(sm)
-    self.assertGreater(planner.accel_boost_sp.boost, 0.1)
-
-    # a gas override turns longControlState off while selfdriveState stays enabled
-    sm["controlsState"].longControlState = "off"
-    planner.update(sm)
-    self.assertLessEqual(planner.accel_boost_sp.boost, ACCEL_BOOST_BUILD * DT_MDL + 1e-9,
-                         "the boost must ramp back in after an override, not return at full strength")
-
   def test_stronger_e2e_braking_applies_immediately_during_recovery(self):
     planner, sm = self._planner_and_sm(90.0, False, 3.5)
     for _ in range(3):
@@ -122,23 +107,6 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
         self.assertLess(planner.output_a_target, previous - 0.1, "Lead braking must exceed the comfort step on the same tick")
         self.assertLess(planner.output_a_target, 0.0)
 
-  def test_accel_boost_applies_only_one_implementation(self):
-    planner, sm = self._planner_and_sm(60.0, False, -0.4)
-    sm["selfdriveState"].personality = "aggressive"
-    with patch.object(planner.accel_boost_sp, "update_params"), \
-         patch.object(planner.accel_boost_sp, "update", return_value=-0.35) as boost_sp, \
-         patch.object(planner.accel_boost, "update", return_value=-0.3) as boost:
-      planner.accel_boost_sp.enabled = False
-      planner.update(sm)
-      self.assertAlmostEqual(planner.output_a_target, -0.3, places=6)
-      boost_sp.assert_not_called()
-
-      planner.accel_boost_sp.enabled = True
-      planner.update(sm)
-      self.assertAlmostEqual(boost_sp.call_args.args[1], -0.4, places=6)
-      self.assertAlmostEqual(planner.output_a_target, -0.35, places=6)
-      self.assertEqual(boost.call_count, 2)  # commaai's filters keep running while AccelBoostSP drives
-
   def test_commaai_boost_ramps_back_in_after_an_scc_slowdown(self):
     planner, sm = self._planner_and_sm(60.0, False, 0.5)
     v_ego = sm["carState"].vEgo
@@ -152,16 +120,14 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
       planner.scc.map.is_active = True
 
     bias, _ = get_accel_boost(log.LongitudinalPersonality.standard)
-    with patch.object(planner.accel_boost_sp, "update_params"):
-      planner.accel_boost_sp.enabled = False
-      with patch.object(planner.scc, "update", scc_map_active):
-        for _ in range(100):
-          planner.update(sm)
-      planner.update(sm)  # SCC lets go
-      self.assertLess(planner.accel_boost.bias_filter.x, 0.2 * bias)
+    with patch.object(planner.scc, "update", scc_map_active):
       for _ in range(100):
         planner.update(sm)
-      self.assertAlmostEqual(planner.accel_boost.bias_filter.x, bias, delta=0.01)
+    planner.update(sm)  # SCC lets go
+    self.assertLess(planner.accel_boost.bias_filter.x, 0.2 * bias)
+    for _ in range(100):
+      planner.update(sm)
+    self.assertAlmostEqual(planner.accel_boost.bias_filter.x, bias, delta=0.01)
 
   def test_low_speed_e2e_exit_releases_stop_and_returns_to_pid(self):
     planner, sm = self._planner_and_sm(0.36, False, 3.5)
