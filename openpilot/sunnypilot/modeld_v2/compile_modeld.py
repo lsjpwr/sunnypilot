@@ -394,7 +394,8 @@ def chestnut_link_up() -> bool:
 
 
 if __name__ == "__main__":
-  if 'USB' in os.getenv('DEV', '') or os.getenv('CHESTNUT'):
+  dev = os.getenv('DEV', '')
+  if not dev.startswith('MOCK') and ('USB' in dev or os.getenv('CHESTNUT')):
     for _ in range(10):
       if chestnut_link_up():
         break
