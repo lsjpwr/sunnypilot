@@ -42,7 +42,6 @@ class Events(EventsBase):
     return log.OnroadEvent
 
 
-
 # ********** helper functions **********
 def get_display_speed(speed_ms: float, metric: bool) -> str:
   speed = int(round(speed_ms * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)))

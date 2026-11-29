@@ -272,15 +272,15 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     if not self._path.projected_points.size:
       return
 
-    if ui_state.rainbow_path:
-      self.rainbow_path.draw_rainbow_path(self._rect, self._path)
-      return
-
     path_pts = self._path.projected_points + self._draw_offset()
 
     if (black := (1 - self._visible) * self._available_filter.x) > 1e-2:
       draw_polygon(self._rect, path_pts, rl.Color(0, 0, 0, round(128 * black)))
     if self._visible < 1e-2:
+      return
+
+    if ui_state.rainbow_path:
+      draw_polygon(self._rect, path_pts, gradient=_faded(self.rainbow_path.get_gradient(), self._visible))
       return
 
     if not self._longitudinal_control:

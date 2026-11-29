@@ -20,7 +20,6 @@ from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 
-
 RIGHT_UNIT_SIZE = 28
 RIGHT_UNITS = ("m", "km/h", "mph", "m/s^2")
 
