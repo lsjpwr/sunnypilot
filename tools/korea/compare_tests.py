@@ -45,7 +45,8 @@ FINDING = re.compile(r"^(/\S+?):\d+:\d+: (?:style|error|warning): .*?\[([\w.-]+)
 
 def sh(d: str, cmd: str, sub: str = "") -> subprocess.CompletedProcess:
   """Run cmd in the tree d (in its subdirectory sub), with d's packages first on PYTHONPATH."""
-  env = f"cd {d}/{sub} && export PATH={VENV}/bin:$PATH PYTHONPATH={d}:{d}/opendbc_repo:{d}/panda && "
+  # the tree's own tinygrad, not the venv's: modeld fails to import when its code and the tinygrad pin disagree
+  env = f"cd {d}/{sub} && export PATH={VENV}/bin:$PATH PYTHONPATH={d}:{d}/opendbc_repo:{d}/panda:{d}/tinygrad_repo && "
   return subprocess.run(["docker", "exec", CONTAINER, "bash", "-lc", env + cmd], capture_output=True, encoding="utf-8", errors="replace")
 
 
@@ -109,6 +110,28 @@ def run_tests(d: str) -> tuple[set[str], str]:
   return set(FAILED.findall(logs)), "; ".join(summary)
 
 
+IMPORT_CHECK = """
+import subprocess, sys
+from openpilot.system.manager.process_config import managed_processes
+for module in sorted({getattr(p, 'module', '') for p in managed_processes.values()} - {''}):
+  try:
+    failed = subprocess.run([sys.executable, '-c', f'import {module}'], capture_output=True, timeout=120).returncode
+  except subprocess.TimeoutExpired:
+    failed = True
+  if failed:
+    print(module)
+"""
+
+
+def import_failures(d: str) -> set[str]:
+  """The manager's Python process modules that fail to import in d. The test set never imports modeld, so on
+  2026-11-29 a modeld.py written for the previous tinygrad pin passed every test."""
+  out = sh(d, f"python - <<'EOF'\n{IMPORT_CHECK}\nEOF")
+  if out.returncode:
+    sys.exit(f"import check failed in {d}: {out.stderr.strip()[-500:]}")
+  return set(out.stdout.split())
+
+
 def passes_alone(d: str, test_id: str) -> bool:
   for _ in range(2):
     last = sh(d, f"timeout 600 python tools/test_runner.py -j 1 {test_id} 2>&1 | tail -1").stdout
@@ -161,6 +184,12 @@ def main() -> int:
   print(f"flaky (passed alone): {', '.join(flaky) or 'none'}")
   print("NEW FAILURES:\n  " + "\n  ".join(new) if new else "new failures: none")
 
+  i_base, i_cand = import_failures(d_base), import_failures(d_cand)
+  new_imports = sorted(i_cand - i_base)
+  print(f"process modules that fail to import: base {len(i_base)}, candidate {len(i_cand)}")
+  for module in new_imports:
+    print(f"  NEW IMPORT FAILURE {module}")
+
   l_base, l_cand = gitlinks(base), gitlinks(cand)
   new_misra = Counter()
   # panda's MISRA run includes opendbc's safety headers, so either pin moving checks both
@@ -172,7 +201,7 @@ def main() -> int:
       print(f"MISRA {repo}: {counts} (log {d_cand}/{repo}/.misra.log)")
   for (path, rule), n in new_misra.items():
     print(f"  NEW MISRA {rule} x{n} in {path}")
-  return 1 if new or new_misra else 0
+  return 1 if new or new_misra or new_imports else 0
 
 
 if __name__ == "__main__":

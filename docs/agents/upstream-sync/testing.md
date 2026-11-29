@@ -7,7 +7,7 @@ python tools/korea/compare_tests.py korea-dev <candidate>
 python tools/korea/compare_tests.py korea-dev WORKTREE    # HEAD plus tracked edits
 ```
 
-Run it from the Windows host. It unpacks each commit once into `sp-build:/work-t-<tree hash>` with its submodules, asset LFS files and a scons build, then runs the main set and the opendbc safety tests. Failures only the candidate has are rerun alone twice; passing marks them flaky. MISRA runs on both commits when the opendbc_repo or panda pin moves, and only new findings count. Exit 0 means nothing new. Two fresh commits take about 11 minutes; reruns reuse the builds.
+Run it from the Windows host. It unpacks each commit once into `sp-build:/work-t-<tree hash>` with its submodules, asset LFS files and a scons build, then runs the main set and the opendbc safety tests with the tree's own tinygrad on `PYTHONPATH`, and imports every Python process module the manager starts. The test set never imports modeld, so the import check is what catches modeld code that does not match the tinygrad pin. `ui` and the webcam `camerad` fail to import in the container on every commit. Failures only the candidate has are rerun alone twice; passing marks them flaky. MISRA runs on both commits when the opendbc_repo or panda pin moves, and only new findings count. Exit 0 means no new test failure, MISRA finding or import failure. Two fresh commits take about 11 minutes; reruns reuse the builds.
 
 Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
 

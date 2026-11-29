@@ -17,7 +17,11 @@ Without those variables, `worktree add` and checkouts hang on a Hugging Face cre
 2. panda, likewise.
 3. Superproject: merge `upstream/master`, then `commaai/master`, then commit the new submodule pins.
 
-After the merges, `git diff --stat upstream/master HEAD -- '*.pkl' '*model_hash*'` must be empty unless korea-dev keeps a model file on purpose. korea-dev and sunnypilot can share two merge bases (commaai's and sunnypilot's), and on 2026-11-29 git then kept korea-dev's big_driving pkls next to sunnypilot's new tinygrad pin without a conflict. Each pkl only runs on the tinygrad it was compiled with.
+korea-dev and sunnypilot can share two merge bases, commaai's and sunnypilot's. Git then keeps korea-dev's side of a change both bases already had, with no conflict: on 2026-11-29 it kept korea-dev's big_driving pkls and the modeld.py lines written for the previous tinygrad pin, next to sunnypilot's new pin. After the merges:
+
+- `git diff --stat upstream/master HEAD -- '*.pkl' '*model_hash*'` is empty unless korea-dev keeps a model file on purpose. A pkl only runs on the tinygrad it was compiled with.
+- For every file where `git diff upstream/master HEAD` is not empty, redo its merge against sunnypilot's base alone, `git merge-file -p <korea-dev's blob> <base blob> <upstream's blob>` with the base being the sunnypilot commit korea-dev merged last, and compare. Each difference is either a korea-dev change or a dropped upstream one.
+- compare_tests' import check fails on a process module that no longer imports (testing.md).
 
 Fill the LFS files of the merged tree with `python tools/korea/deploy_diff.py --fetch <branch>`. `git lfs pull` asks for Hugging Face credentials, and the repo's `lfs.py` does not run on Windows (it imports `fcntl`).
 
