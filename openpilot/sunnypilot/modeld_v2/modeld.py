@@ -307,9 +307,6 @@ def main(demo=False):
   if use_extra_client:
     cloudlog.warning(f"connected extra cam with buffer size: {vipc_client_extra.buffer_len} ({vipc_client_extra.width} x {vipc_client_extra.height})")
 
-  cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
-  assert cam_w is not None and cam_h is not None
-
   cloudlog.warning("loading model")
   st = time.monotonic()
 
