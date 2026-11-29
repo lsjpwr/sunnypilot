@@ -95,9 +95,9 @@ class LongitudinalPlannerSP:
     self.long_cost_tuning.update(sm)
     self.e2e_alerts_helper.update(sm, self.events_sp)
 
-  def update_accel_boost(self, sm: messaging.SubMaster, output_a_target_e2e: float, output_a_target_mpc: float, a_cruise: float) -> float:
+  def update_accel_boost(self, sm: messaging.SubMaster, output_a_target_e2e: float, curve_offset: float) -> float:
     if self.accel_boost_sp.enabled and self.openpilot_longitudinal:
-      return float(self.accel_boost_sp.update(sm, output_a_target_e2e, output_a_target_mpc, a_cruise))
+      return float(self.accel_boost_sp.update(sm, output_a_target_e2e, curve_offset))
     return output_a_target_e2e
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

@@ -95,7 +95,7 @@ class TestAccelBoostSP(OpenpilotTestCase):
     planner.openpilot_longitudinal = openpilot_longitudinal
     planner.accel_boost_sp.enabled = enabled
     for _ in range(100):
-      out = LongitudinalPlannerSP.update_accel_boost(planner, make_sm(), 0.0, 9.0, 9.0)
+      out = LongitudinalPlannerSP.update_accel_boost(planner, make_sm(), 0.0, 0.0)
     if enabled and openpilot_longitudinal:
       assert out > 0.0
     else:

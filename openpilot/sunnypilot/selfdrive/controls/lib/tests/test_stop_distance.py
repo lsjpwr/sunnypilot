@@ -35,7 +35,7 @@ def solve(mpc: LongitudinalMpc, v_ego: float, d_rel: float, v_lead: float) -> np
   """Run one MPC tick and return a copy of the obstacle positions it was handed."""
   mpc.set_weights()
   mpc.set_cur_state(v_ego, 0.)
-  mpc.update(radar_state(d_rel, v_lead))
+  mpc.update(None, radar_state(d_rel, v_lead))
   return np.array(mpc.params[:, 2])
 
 
@@ -286,6 +286,7 @@ def planner_sm(v_ego: float, v_lead: float) -> MockSubMaster:
   services['carControl'] = car_control.carControl.as_reader()
 
   model = messaging.new_message('modelV2')
+  model.modelV2.init('leadsV3', len(ModelConstants.LEAD_T_OFFSETS))
   model.modelV2.orientationRate.z = [0.01] * 33   # a straight path divides by zero in SCC vision
   model.modelV2.velocity.x = [v_ego] * 33
   model.modelV2.position.x = [float(i) for i in range(33)]

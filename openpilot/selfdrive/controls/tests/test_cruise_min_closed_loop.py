@@ -40,6 +40,7 @@ def run(a_cruise_min, start_kph, target_fn, distance_m):
   sm["controlsState"].longControlState = "pid"
   sm["selfdriveState"].enabled = True
   sm["selfdriveState"].personality = "standard"
+  sm["modelV2"].init("leadsV3", 2)
   sm["modelV2"].action.desiredAcceleration = 3.5  # model wants nothing; the targets decide
   sm["modelV2"].meta.disengagePredictions.gasPressProbs = [1.0, 1.0]
 
