@@ -27,8 +27,8 @@ AGNOS_MANIFESTS = ("openpilot/common/hardware/comma/agnos.json", "openpilot/syst
 MB = 1e6
 
 
-def git(*args: str) -> str:
-  out = subprocess.run(["git", *args], capture_output=True, encoding="utf-8")
+def git(*args: str, stdin: str | None = None) -> str:
+  out = subprocess.run(["git", *args], input=stdin, capture_output=True, encoding="utf-8")
   if out.returncode:
     sys.exit(f"git {' '.join(args)} failed ({out.returncode}): {out.stderr.strip()}")
   return out.stdout
@@ -66,7 +66,24 @@ def gitlinks(rev: str) -> dict[str, str]:
 
 
 def lfs_files(rev: str) -> list[dict]:
-  return json.loads(git("lfs", "ls-files", "--json", rev)).get("files") or []
+  # git lfs ls-files reads every blob's size, and this blob:none clone fetches each missing blob
+  # one request at a time (11 minutes for one fork branch). Read only the pointers of the lfs paths.
+  blobs = {}
+  for item in git("ls-tree", "-r", "-z", rev).split("\0"):
+    if item and (meta := item.split("\t", 1))[0].split()[1] == "blob":
+      blobs[meta[1]] = meta[0].split()[2]
+  attrs = git("check-attr", "-z", "--stdin", f"--source={rev}", "filter", stdin="\0".join(blobs)).split("\0")
+  paths = [attrs[i] for i in range(0, len(attrs) - 2, 3) if attrs[i + 2] == "lfs"]
+  out = subprocess.run(["git", "cat-file", "--batch"], input="".join(f"{blobs[p]}\n" for p in paths).encode(),
+                       capture_output=True, check=True).stdout
+  files, pos = [], 0
+  for path in paths:
+    header, pos = out[pos:out.index(b"\n", pos)].split(), out.index(b"\n", pos) + 1
+    size = int(header[2])
+    body, pos = out[pos:pos + size], pos + size + 1
+    if m := re.search(rb"^oid sha256:([0-9a-f]{64})\nsize (\d+)$", body, re.M):
+      files.append({"name": path, "oid": m.group(1).decode(), "size": int(m.group(2))})
+  return files
 
 
 def lfs_url(rev: str) -> str:

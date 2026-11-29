@@ -12,7 +12,7 @@ Run it from the Windows host. It unpacks each commit once into `sp-build:/work-t
 Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
 
 - scons exits 2: `driving_tinygrad.pkl` and `dmonitoring_model_tinygrad.pkl` do not compile in the container. No test in the set needs them.
-- 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`.
+- 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`, whose clean baseline fails while opendbc has a MISRA finding (until opendbc `62253f0ec`). From the 2026-11-29 sync on, the other 11 remain.
 
 Each tree takes about 3 GB inside `docker_data.vhdx`, which only grows. The script removes every other `/work-t-*` tree before it starts, and stops when the drive under `SP_DOCKER_DISK` (default `E:\dev\docker_images`, where the vhdx lives since 2026-11-28) has less than 20 GB free. On C:, the vhdx filled the drive twice and broke Docker (`Input/output error`).
 
@@ -40,4 +40,4 @@ The checks are opendbc `opendbc/safety/tests/misra/test_misra.sh` and panda `tes
 uv pip install --python /work-cm1109/.venv/bin/python "cppcheck @ git+https://github.com/commaai/dependencies.git@release-cppcheck#subdirectory=cppcheck"
 ```
 
-compare_tests.py runs both scripts in the unpacked copy, with a throwaway git repo (the scripts diff their tables with git) and a stub opendbc `setup.sh` (the real one runs `uv sync`). At `fa9a8f9de` opendbc had three findings in dzid26's Tesla code (`modes/tesla.h:116` rule 10.4, `ignition.h:63` rule 10.4, `ignition.h:17` variableScope), fixed in opendbc `62253f0ec`. Since then only panda reports anything: two `uninitvar` in commaai's `board/drivers/self_test.h:158`, a likely false positive (only the first `aliases` entries are written and read).
+compare_tests.py runs both scripts in the unpacked copy, with a stub opendbc `setup.sh` (the real one runs `uv sync`). The scripts diff their tables with git, so each tree gets throwaway git repos for opendbc and panda before its tests: without one, `test_misra_mutation` fails with `MISRA coverage table doesn't match` on whichever tree has not been through MISRA yet (seen on 2026-11-29). At `fa9a8f9de` opendbc had three findings in dzid26's Tesla code (`modes/tesla.h:116` rule 10.4, `ignition.h:63` rule 10.4, `ignition.h:17` variableScope), fixed in opendbc `62253f0ec`. Since then only panda reports anything: two `uninitvar` in commaai's `board/drivers/self_test.h:158`, a likely false positive (only the first `aliases` entries are written and read).

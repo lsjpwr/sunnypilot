@@ -98,6 +98,8 @@ def prepare(sha: str) -> str:
 
 
 def run_tests(d: str) -> tuple[set[str], str]:
+  for repo in MISRA:
+    snapshot(d, repo)
   summary = []
   for name, cmd in (("main", f"xvfb-run -a python tools/test_runner.py -j 16 {MAIN}"),
                     ("safety", f"python tools/test_runner.py -j 16 {SAFETY}")):
@@ -115,11 +117,16 @@ def passes_alone(d: str, test_id: str) -> bool:
   return False
 
 
+def snapshot(d: str, repo: str) -> None:
+  # test_misra.sh, and opendbc's test_misra_mutation that runs it, diff their tables with git: an unpacked copy needs a
+  # throwaway repo before the tests run, or test_misra_mutation fails on whichever tree has not been through misra() yet
+  sh(d, "[ -d .git ] || { git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm snapshot; }", repo)
+
+
 def misra(d: str, repo: str) -> Counter:
   """(file, rule) -> count of the MISRA findings test_misra.sh prints."""
-  # test_misra.sh diffs its tables with git, and opendbc's sources setup.sh, which runs uv sync: give the
-  # unpacked copy a throwaway repo and a setup.sh that only sets PYTHONPATH
-  sh(d, "[ -d .git ] || { git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm snapshot; }", repo)
+  # opendbc's test_misra.sh sources setup.sh, which runs uv sync: give the unpacked copy one that only sets PYTHONPATH
+  snapshot(d, repo)
   if repo == "opendbc_repo":
     sh(d, """printf '%s\n' '#!/bin/bash' 'BASEDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"' 'export PYTHONPATH=$BASEDIR' > opendbc_repo/setup.sh""")
   sh(d, f"SKIP_BUILD=1 timeout 1800 bash {MISRA[repo]} > .misra.log 2>&1", repo)
