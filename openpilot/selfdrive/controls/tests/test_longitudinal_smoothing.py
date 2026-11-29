@@ -38,6 +38,8 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
     sm["selfdriveState"].personality = "standard"
     sm["radarState"].leadOne.present = False
     sm["radarState"].leadTwo.present = False
+    for lead in sm["modelV2"].init("leadsV3", len(ModelConstants.LEAD_T_OFFSETS)):
+      lead.a = [0.0] * len(ModelConstants.LEAD_T_IDXS)
     sm["modelV2"].velocity.x = [v_ego] * 33
     sm["modelV2"].orientationRate.z = [1.0 / v_ego] * 33
     sm["modelV2"].action.desiredAcceleration = desired_acceleration
