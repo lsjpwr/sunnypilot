@@ -121,7 +121,7 @@ def same_trip(a: Trip | None, b: Trip | None, vias: bool = True) -> bool:
   """The same places within a jitter; with vias=False the destination alone."""
   if a is None or b is None:
     return a is b
-  return _near(a.destination, b.destination) and (not vias or len(a.vias) == len(b.vias) and all(map(_near, a.vias, b.vias)))
+  return _near(a.destination, b.destination) and (not vias or (len(a.vias) == len(b.vias) and all(map(_near, a.vias, b.vias))))
 
 
 def parse_destination(payload) -> tuple[float, float, str] | None:
@@ -321,7 +321,7 @@ class TeslaDestinationSource:
     daily.spend()
     daily_stopped = not self.budget.allow() or not self.commands.allow()
     refused = (self._refused == self._minted_for
-               or self._command_refused is not None and same_trip(self._want, self._command_refused))
+               or (self._command_refused is not None and same_trip(self._want, self._command_refused)))
     self._fleet_status = status or (2 if daily_stopped else int(refused))
 
   def guides_to(self, point) -> bool:

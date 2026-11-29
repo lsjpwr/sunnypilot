@@ -528,7 +528,7 @@ class TestVerify(KoreaMapDBTestCase):
   importing PC-only build tooling. Same contract, same failure modes."""
 
   def test_verify_returns_the_row_count(self):
-    cameras, links = self._make_pair()
+    cameras, _links = self._make_pair()
     # _make_pair's cameras file always holds CAM_AHEAD, CAM_BEHIND, CAM_SECTION -- 3 rows
     self.assertEqual(verify(cameras, "cameras", 1), 3)
 
@@ -539,7 +539,7 @@ class TestVerify(KoreaMapDBTestCase):
       verify(str(path), "cameras", 1)
 
   def test_verify_rejects_a_short_table(self):
-    cameras, links = self._make_pair()
+    cameras, _links = self._make_pair()
     with self.assertRaisesRegex(ValueError, "expected at least"):
       verify(cameras, "cameras", 999999)
 

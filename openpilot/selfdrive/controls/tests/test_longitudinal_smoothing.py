@@ -1,3 +1,4 @@
+import itertools
 import unittest
 from unittest.mock import patch
 
@@ -62,7 +63,7 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
 
     self.assertLess(targets[-1], -0.1, "Vision turn control must still brake within one second")
     # Cruise allows about 1.02 m/s^3 at 60 km/h; 1.05 leaves a small numerical margin.
-    for cycle, (previous, current) in enumerate(zip(targets, targets[1:], strict=False), start=1):
+    for cycle, (previous, current) in enumerate(itertools.pairwise(targets), start=1):
       self.assertLessEqual(abs(current - previous), 1.05 * DT_MDL,
                            f"Vision-only acceleration jumped {previous:.6f} -> {current:.6f} m/s^2 on cycle {cycle}")
 

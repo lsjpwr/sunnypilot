@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import ast
+import itertools
 import pathlib
 import unittest
 
@@ -19,7 +20,7 @@ def unreachable_lines(source: str) -> list[int]:
     for field in ("body", "orelse", "finalbody"):
       block = getattr(node, field, None)
       if isinstance(block, list):
-        found += [after.lineno for before, after in zip(block, block[1:], strict=False) if isinstance(before, ENDS_BLOCK)]
+        found += [after.lineno for before, after in itertools.pairwise(block) if isinstance(before, ENDS_BLOCK)]
   return found
 
 

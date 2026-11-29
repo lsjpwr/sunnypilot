@@ -970,7 +970,7 @@ class TestSendToTheCar(SourceTestCase):
         source.want(Trip(PHONE.destination, (VIA,)))
         with self.assertLogs(tesla.LOG, level="WARNING"):
           self.tick(source)
-        (_, gps), (command, share) = self.commands()
+        (_, _gps), (command, share) = self.commands()
         self.assertEqual(command, "navigation_request")
         self.assertEqual(share["type"], "share_ext_content_raw")
         self.assertEqual(share["value"], {"android.intent.extra.TEXT": "37.566500,126.978000"})

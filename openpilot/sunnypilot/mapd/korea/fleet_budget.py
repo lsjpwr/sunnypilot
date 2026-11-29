@@ -44,7 +44,7 @@ class FleetBudget:
         if recorded_month != record["month"] or recorded_month > month:
           raise ValueError("invalid Fleet month")
         spent = record["units"] if recorded_month == month else 0
-        if spent + units > MONTHLY_CAP or units == 0 and spent >= MONTHLY_CAP:
+        if spent + units > MONTHLY_CAP or (units == 0 and spent >= MONTHLY_CAP):
           return 3
         if units or new or recorded_month != month:
           self._write({"month": month, "units": spent + units})

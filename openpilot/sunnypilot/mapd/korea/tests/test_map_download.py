@@ -577,11 +577,11 @@ class TestDownloaderLoop(MapDownloadTestCase):
     every cellular type, which is a one-tap user setting, and over Wi-Fi it is False with
     nothing misconfigured at all.
     """
-    downloader, calls = self.drive_loop(started=True)
+    _downloader, calls = self.drive_loop(started=True)
     self.assertEqual(calls, [])
 
   def test_a_metered_network_does_not_download(self):
-    downloader, calls = self.drive_loop(metered=True)
+    _downloader, calls = self.drive_loop(metered=True)
     self.assertEqual(calls, [])
 
   def test_enabled_unmetered_with_deviceState_calls_run_once(self):

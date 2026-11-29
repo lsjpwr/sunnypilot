@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 db: read-only lookups against the sqlite file build_db.py produces. Deliberately
 free of openpilot imports so it runs under a bare Python interpreter.
 """
+import itertools
 import logging
 import math
 import os
@@ -473,7 +474,7 @@ class KoreaMapDB:
     segments: dict[int, tuple[float, float, float, float]] = {}
     for link_id, max_spd, name, blob in rows:
       points = _unpack_geom(blob)
-      for (alat, alon), (blat, blon) in zip(points, points[1:], strict=False):
+      for (alat, alon), (blat, blon) in itertools.pairwise(points):
         if heading_deg is not None and not _heading_matches(heading_deg, alat, alon, blat, blon):
           continue
         distance = point_segment_distance(lat, lon, alat, alon, blat, blon)

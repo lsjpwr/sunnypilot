@@ -11,6 +11,7 @@ Deliberately free of openpilot imports so it runs under a bare Python interprete
 same rule as db.py and geo.py.
 """
 import bisect
+import itertools
 import math
 import threading
 import time
@@ -68,7 +69,7 @@ def distance_to_route(route: list[tuple[float, float]], lat: float, lon: float) 
   if len(route) < MIN_ROUTE_POINTS:
     return float("inf")
   return min(point_segment_distance(lat, lon, a[0], a[1], b[0], b[1])
-             for a, b in zip(route, route[1:], strict=False))
+             for a, b in itertools.pairwise(route))
 
 
 def route_progress(route: list[tuple[float, float]], lat: float, lon: float) -> float:
@@ -151,7 +152,7 @@ def curve_targets(route: list[tuple[float, float]], lat: float, lon: float,
                                                    route[i + 1][0], route[i + 1][1]))
 
   cum = [0.]
-  for a, b in zip(route, route[1:], strict=False):
+  for a, b in itertools.pairwise(route):
     cum.append(cum[-1] + haversine(a[0], a[1], b[0], b[1]))
 
   targets: list[tuple[float, float, float]] = []
@@ -318,7 +319,7 @@ class RouteSource:
     spans = [span for i in range(parts) for span in self._pending[i][1]]
     self._pending = {}
     self._count = 0
-    if any(b[0] <= a[1] for a, b in zip(spans, spans[1:], strict=False)):
+    if any(b[0] <= a[1] for a, b in itertools.pairwise(spans)):
       return
     self._route = route
     self._layers = [route[start:end + 1] for start, end in spans]
