@@ -163,12 +163,18 @@ class SunnylinkLayoutMici(NavScroller):
       self._sunnylink_toggle.set_checked(True)
       ui_state.update_params()
 
+    def show_final_confirm():
+      icon = gui_app.texture("icons_mici/exclamation_point.png", 64, 64)
+      gui_app.push_widget(BigConfirmationDialog(tr("slide to enable\nsunnylink"), icon, confirm_callback=on_confirm))
+
     def show_warning():
+      # off until the slide: backing out of either dialog leaves sunnylink disabled
+      self._sunnylink_toggle.set_checked(False)
       warning_msg = (
         tr("Admins can potentially access device location, state, and settings and link to online account if paired.")
       )
       dlg = BigDialog(tr("Warning"), warning_msg)
-      dlg.set_back_callback(on_confirm)
+      dlg.set_back_callback(show_final_confirm)
       gui_app.push_widget(dlg)
 
     if state and not sl_consent and not sl_enabled:
