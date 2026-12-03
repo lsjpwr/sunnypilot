@@ -457,8 +457,10 @@ def main() -> None:
     update_failed_count = 0 # TODO: Load from param?
     wait_helper = WaitTimeHelper()
 
-    # invalidate old finalized update
-    set_consistent_flag(False)
+    # invalidate old finalized update. Manual-only keeps a finished download: updated is only_offroad, so it restarts
+    # after every drive, and nothing would fetch the update again before the next boot installs it
+    if not (params.get_bool("UpdaterManualOnly") and updater.update_ready):
+      set_consistent_flag(False)
 
     # set initial state
     params.put("UpdaterState", "idle", block=True)

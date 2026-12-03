@@ -15,7 +15,7 @@ class StopLoop(BaseException):  # BaseException: the loop's `except Exception` m
 
 
 class TestUpdatedManualOnly(OpenpilotTestCase):
-  def run_main(self, manual_only, requests, set_params=None):
+  def run_main(self, manual_only, requests, set_params=None, ready=False):
     """requests[i] is fired (via the real signal handler) during the i-th sleep; the loop stops after the last one."""
     sleeps = []
 
@@ -36,11 +36,12 @@ class TestUpdatedManualOnly(OpenpilotTestCase):
          mock.patch.object(updated, "LOCK_FILE", f"{tmp}/lock"), \
          mock.patch.object(updated, "Updater") as updater_cls, \
          mock.patch.object(updated, "init_overlay"), \
-         mock.patch.object(updated, "set_consistent_flag"), \
+         mock.patch.object(updated, "set_consistent_flag") as self.consistent, \
          mock.patch.object(updated, "system_time_valid", return_value=True), \
          mock.patch.object(updated.WaitTimeHelper, "sleep", autospec=True, side_effect=fake_sleep), \
          mock.patch("signal.signal"):
       updater_cls.return_value.set_params.side_effect = set_params
+      updater_cls.return_value.update_ready = ready
       with self.assertRaises(StopLoop):
         updated.main()
     u = updater_cls.return_value
@@ -58,6 +59,13 @@ class TestUpdatedManualOnly(OpenpilotTestCase):
     u.check_for_update.assert_called_once()
     u.fetch_update.assert_not_called()
     self.assertEqual(sleeps, [60, LONG, LONG, LONG])
+
+  def test_manual_only_keeps_a_finished_download(self):
+    # updated restarts after every drive; in manual-only mode a dropped download is never fetched again (2026-11-30)
+    for manual_only, ready, kept in ((True, True, True), (True, False, False), (False, True, False)):
+      with self.subTest(manual_only=manual_only, ready=ready):
+        self.run_main(manual_only, [None], ready=ready)
+        self.assertEqual(mock.call(False) not in self.consistent.call_args_list, kept)
 
   def test_manual_only_user_fetch(self):
     u, _ = self.run_main(True, [None, "fetch", None])
