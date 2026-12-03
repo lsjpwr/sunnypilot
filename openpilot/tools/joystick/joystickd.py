@@ -25,11 +25,9 @@ def joystickd_thread():
 
   car_angle_max = None
   try:
-    car_params = get_interface_attr('CarControllerParams')
-    if car_params and CP.carFingerprint in car_params:
-      angle_limits = car_params[CP.carFingerprint].ANGLE_LIMITS
-      if hasattr(angle_limits, 'steerAngleMax'):
-        car_angle_max = angle_limits.steerAngleMax
+    # keyed by brand, and only angle cars have ANGLE_LIMITS
+    angle_limits = getattr(get_interface_attr('CarControllerParams').get(CP.brand), 'ANGLE_LIMITS', None)
+    car_angle_max = getattr(angle_limits, 'STEER_ANGLE_MAX', None)
   except Exception:
     pass  # Fall back to the existing max_angle if anything goes wrong
 

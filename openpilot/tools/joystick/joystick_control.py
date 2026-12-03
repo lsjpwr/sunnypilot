@@ -33,7 +33,8 @@ class Keyboard:
       self.cancel = True
     elif key in self.axes_map:
       axis = self.axes_map[key]
-      incr = self.axis_increment if key in ['w', 'a'] else -self.axis_increment
+      # joystickd negates steer to match the gamepad, so 'd' (right) adds and 'a' (left) takes away
+      incr = self.axis_increment if key in ['w', 'd'] else -self.axis_increment
       self.axes_values[axis] = float(np.clip(self.axes_values[axis] + incr, -1, 1))
     else:
       return False
