@@ -12,7 +12,7 @@ Run it from the Windows host. It unpacks each commit once into `sp-build:/work-t
 Known on `8422adbfb` and `fa9a8f9de` alike, so they show as "failing in both":
 
 - scons exits 2: `driving_tinygrad.pkl` and `dmonitoring_model_tinygrad.pkl` do not compile in the container. No test in the set needs them.
-- 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`, whose clean baseline fails while opendbc has a MISRA finding (until opendbc `62253f0ec`). From the 2026-11-29 sync on, the other 11 remain.
+- 12 opendbc safety failures: the gas-interceptor and no-disengage-on-gas tests (Honda Nidec, Hyundai non-SCC, Toyota), VW MEB `test_accel_override_with_gas`, and `test_misra_mutation`, whose clean baseline fails while opendbc has a MISRA finding (until opendbc `62253f0ec`). From the 2026-11-29 sync on, the other 11 remain, until opendbc `3446ecaa` (2026-12-03): dzid26's `c84bc0d2` had dropped the gas check from `get_longitudinal_allowed()`, and restoring it for every brand but Tesla fixed all 11. A safety failure after that is new.
 
 Each tree takes about 3 GB inside `docker_data.vhdx`, which only grows. The script removes every other `/work-t-*` tree before it starts, and stops when the drive under `SP_DOCKER_DISK` (default `E:\dev\docker_images`, where the vhdx lives since 2026-11-28) has less than 20 GB free. On C:, the vhdx filled the drive twice and broke Docker (`Input/output error`).
 
