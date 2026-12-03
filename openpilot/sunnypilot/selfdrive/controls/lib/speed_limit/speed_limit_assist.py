@@ -24,6 +24,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode,
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target, set_speed_limit_assist_availability
 
 ButtonType = car.CarState.ButtonEvent.Type
+AUTO_DELAY_MAX = 5.  # s, the settings page's range
 EventNameSP = custom.OnroadEventSP.EventName
 SpeedLimitAssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -178,7 +179,11 @@ class SpeedLimitAssist:
     return self.CP.brand == "tesla" and self.pcm_op_long and self.params.get_bool("TeslaAutoSpeedLimitAssist")
 
   def _read_auto_delay(self) -> float:
-    return float(self.params.get("TeslaAutoSpeedLimitDelay", return_default=True))
+    # a value written over ssh or sunnylink may be outside the page's range; nan or inf would crash round(delay / dt)
+    delay = float(self.params.get("TeslaAutoSpeedLimitDelay", return_default=True))
+    if not math.isfinite(delay):
+      return float(self.params.get_default_value("TeslaAutoSpeedLimitDelay"))
+    return min(max(delay, 0.), AUTO_DELAY_MAX)
 
   def _read_auto_cap(self) -> float:
     cap = self.params.get("TeslaAutoSpeedLimitMax", return_default=True)

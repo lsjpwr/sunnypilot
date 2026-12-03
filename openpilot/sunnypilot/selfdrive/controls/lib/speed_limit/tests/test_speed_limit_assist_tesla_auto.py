@@ -127,6 +127,14 @@ class TestTeslaAutoSpeedLimitAssist(OpenpilotTestCase):
     self.drive(DT_MDL, limit_kph=50, set_kph=69)
     assert self.target_kph == 50
 
+  def test_a_delay_outside_the_page_range_is_clamped(self):
+    # nan or inf written over ssh or sunnylink crashed plannerd in round(delay / dt) on every auto frame
+    for value, expected in ((float("nan"), 2.), (float("inf"), 2.), (-1., 0.), (9., 5.)):
+      self.params.put("TeslaAutoSpeedLimitDelay", value, block=True)
+      self.sla = self.make_sla(TESLA.TESLA_MODEL_Y)
+      assert self.sla.auto_delay == expected, value
+      self.drive(DT_MDL, limit_kph=60, set_kph=69)
+
   def test_the_first_limit_is_taken_after_the_delay_and_announced(self):
     self.drive(1., limit_kph=0, set_kph=69, v_kph=60)
     self.drive(1.95, limit_kph=60, set_kph=69, v_kph=60)
