@@ -12,12 +12,13 @@ from openpilot.sunnypilot.mapd.korea.route import RouteSource
 
 
 POINTS = [[127., 37.5], [127.001, 37.501]]
+TOKEN = 't'
 
 
 class TestPhoneRoute(unittest.TestCase):
   def setUp(self):
     self.route = RouteSource()
-    self.source = ExternalNavSource(port=0, route_source=self.route)
+    self.source = ExternalNavSource(port=0, route_source=self.route, token=lambda: TOKEN)
     self.source.start()
     self.addCleanup(self.source.stop)
     self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -27,14 +28,14 @@ class TestPhoneRoute(unittest.TestCase):
 
   def control(self, **changes):
     self.seq += 1
-    payload = {'session': 100, 'trip': 1, 'route_id': 1, 'seq': self.seq, 'destination_lat': 37.6,
+    payload = {'tok': TOKEN, 'session': 100, 'trip': 1, 'route_id': 1, 'seq': self.seq, 'destination_lat': 37.6,
                    'destination_lon': 127., 'speed_limit_kph': 50, 'items': []}
     payload.update(changes)
     self.sock.sendto(json.dumps(payload).encode(), ('127.0.0.1', self.source.port))
     return json.loads(self.sock.recv(8192))
 
   def piece(self, points=POINTS, **changes):
-    payload = {'session': 100, 'trip': 1, 'route_id': 1,
+    payload = {'tok': TOKEN, 'session': 100, 'trip': 1, 'route_id': 1,
                    'route': {'part': 0, 'parts': 1, 'count': len(points), 'points': points, 'layers': []}}
     payload.update(changes)
     self.sock.sendto(json.dumps(payload).encode(), ('127.0.0.1', self.source.port))
@@ -181,14 +182,14 @@ class TestPhoneRoute(unittest.TestCase):
     self.control()
     self.piece()
     self.control()
-    for packet in (b'{"seq":7}', b'{"seq":700,"padding":"' + b'x' * 8200 + b'"}', b'[' * 1100):
+    for packet in (b'{"seq":7,"tok":"t"}', b'{"seq":700,"tok":"t","padding":"' + b'x' * 8200 + b'"}', b'[' * 1100):
       self.sock.sendto(packet, ('127.0.0.1', self.source.port))
-      if packet == b'{"seq":7}':
+      if packet == b'{"seq":7,"tok":"t"}':
         self.assertLessEqual(len(self.sock.recv(8192)), len(packet))
     self.assertEqual(self.control()['route_ack'], [100, 1, 1])
     self.source.car = lambda: (37.5, 127., '가' * 1000)
     self.seq += 1
-    data = json.dumps({'seq': self.seq, 'padding': 'x' * 80}).encode()
+    data = json.dumps({'seq': self.seq, 'tok': TOKEN, 'padding': 'x' * 80}).encode()
     self.sock.sendto(data, ('127.0.0.1', self.source.port))
     ack = self.sock.recv(8192)
     self.assertLessEqual(len(ack), len(data))
@@ -198,7 +199,7 @@ class TestPhoneRoute(unittest.TestCase):
 def check_java_wire(lines):
   """Consume PhoneRoute.java --wire output through the production UDP boundary."""
   route = RouteSource()
-  source = ExternalNavSource(port=0, route_source=route)
+  source = ExternalNavSource(port=0, route_source=route, token=lambda: TOKEN)
   source.start()
   try:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -209,10 +210,10 @@ def check_java_wire(lines):
         data = line.strip().encode()
         assert len(data) <= 8192
         if 'route' in packet:
-          sock.sendto(data, ('127.0.0.1', source.port))
+          sock.sendto(json.dumps({**packet, 'tok': TOKEN}).encode(), ('127.0.0.1', source.port))
         sequence += 1
         control = {k: packet[k] for k in ('session', 'trip', 'route_id')}
-        control.update(seq=sequence, destination_lat=37.6, destination_lon=127.)
+        control.update(seq=sequence, tok=TOKEN, destination_lat=37.6, destination_lon=127.)
         data = json.dumps(control).encode()
         sock.sendto(data, ('127.0.0.1', source.port))
         answer = sock.recv(8192)

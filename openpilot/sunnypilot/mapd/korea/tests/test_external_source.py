@@ -14,6 +14,7 @@ from openpilot.sunnypilot.mapd.korea.external_source import (EXTERNAL_TTL, MAX_D
                                                             PhoneItem, answer, parse_payload)
 from openpilot.sunnypilot.mapd.korea.tesla import CAR_UNKNOWN, MAX_PLACE_NAME
 
+TOKEN = "pairing-token"
 VALID = {
   "speed_limit_kph": 60,
 }
@@ -21,7 +22,7 @@ VALID = {
 
 def send(port, payload):
   sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-  sock.sendto(json.dumps(payload).encode(), ("127.0.0.1", port))
+  sock.sendto(json.dumps({**payload, "tok": TOKEN}).encode(), ("127.0.0.1", port))
   sock.close()
 
 
@@ -219,7 +220,7 @@ class TestExternalNavSource(unittest.TestCase):
   def setUp(self):
     super().setUp()
     # port 0 lets the OS pick a free one so the test never collides with a running device
-    self.source = ExternalNavSource(port=0)
+    self.source = ExternalNavSource(port=0, token=lambda: TOKEN)
     self.source.start()
     self.addCleanup(self.source.stop)
 
@@ -258,16 +259,31 @@ class TestExternalNavSource(unittest.TestCase):
     self.assertIsNotNone(nav)
     self.assertEqual(nav.speed_limit_kph, 60.)
 
-  def _exchange(self, payload):
+  def _exchange(self, payload, tok=TOKEN):
     """What comes back to the sender of payload within 0.5 s, or None."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     self.addCleanup(sock.close)
     sock.settimeout(.5)
-    sock.sendto(json.dumps(payload).encode(), ("127.0.0.1", self.source.port))
+    sock.sendto(json.dumps(payload if tok is None else {**payload, "tok": tok}).encode(), ("127.0.0.1", self.source.port))
     try:
       return json.loads(sock.recv(MAX_DATAGRAM))
     except TimeoutError:
       return None
+
+  @parameterized.expand([("missing", None), ("wrong", "other-token"), ("not a string", 1)])
+  def test_only_the_paired_phone_is_heard(self, _, tok):
+    # anyone else on the Wi-Fi could set camera slowdowns and the car's destination
+    self.assertIsNone(self._exchange({**VALID, "seq": 1}, tok=tok))
+    self.assertIsNone(self.source.latest())
+
+  def test_nothing_is_heard_before_pairing(self):
+    self.source.token = lambda: None
+    self.assertIsNone(self._exchange({**VALID, "seq": 1}))
+    self.assertIsNone(self.source.latest())
+
+  def test_the_token_is_not_kept(self):
+    send(self.source.port, VALID)
+    self.assertNotIn("tok", wait_for(self.source).raw)
 
   def test_a_datagram_with_a_seq_is_answered_to_its_sender(self):
     # the phone app shows the driver whether the comma hears it

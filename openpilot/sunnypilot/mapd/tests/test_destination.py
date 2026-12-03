@@ -24,7 +24,7 @@ class TestDestination(OpenpilotTestCase):
   def setUp(self):
     self.params = Params()
     self.route = RouteSource()
-    self.external = ExternalNavSource(port=0, route_source=self.route)
+    self.external = ExternalNavSource(port=0, route_source=self.route, token=lambda: "t")
     self.external.start()
     self.addCleanup(self.external.stop)
     self.phone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -35,7 +35,7 @@ class TestDestination(OpenpilotTestCase):
 
   def send_phone(self, payload):
     self.sequence += 1
-    self.phone.sendto(json.dumps({**payload, "seq": self.sequence}).encode(), ("127.0.0.1", self.external.port))
+    self.phone.sendto(json.dumps({**payload, "seq": self.sequence, "tok": "t"}).encode(), ("127.0.0.1", self.external.port))
     self.assertEqual(json.loads(self.phone.recv(4096))["ack"], self.sequence)
     self.data.update_destination()
 
@@ -248,6 +248,7 @@ class TestKoreaDestinationLoop(OpenpilotTestCase):
     params.put_bool("KoreaExternalNavEnabled", True, block=True)
     params.put_bool("KoreaMapAutoDownload", False, block=True)
     params.put_bool("IsOffroad", False, block=True)
+    params.put("PhoneBridgeToken", "t", block=True)
     phone = self.enterContext(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
     phone.settimeout(2)
     ticks = []
@@ -255,7 +256,7 @@ class TestKoreaDestinationLoop(OpenpilotTestCase):
     def advance():
       ticks.append(True)
       if len(ticks) == 1:
-        payload = {"session": 100, "trip": 1, "route_id": 1, "seq": 1,
+        payload = {"session": 100, "trip": 1, "route_id": 1, "seq": 1, "tok": "t",
                    "destination_lat": 37.5665, "destination_lon": 126.9780}
         phone.sendto(json.dumps(payload).encode(), ("127.0.0.1", EXTERNAL_PORT))
         self.assertEqual(json.loads(phone.recv(4096))["ack"], 1)

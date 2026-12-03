@@ -37,17 +37,22 @@ Unknown keys are kept in ExternalNav.raw so a future app can extend the payload
 without a wire-format change.
 
 These values reach longitudinal control, so treat every datagram as untrusted:
-implausible numbers become 0 rather than being passed through.
+implausible numbers become 0 rather than being passed through. Only the paired phone is heard: every datagram carries
+phone_bridge's pairing token as "tok", and one without it is dropped unanswered. The token goes in the clear, like the
+bridge's own.
 """
+import hmac
 import json
 import socket
 import threading
 import time
 from dataclasses import dataclass, field
 
+from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.mapd.korea.route import in_korea
 from openpilot.sunnypilot.mapd.korea.tesla import CAR_UNKNOWN, MAX_PLACE_NAME
+from openpilot.sunnypilot.system.phone_bridge import TOKEN_PARAM
 
 MAX_DATAGRAM = 8192
 EXTERNAL_PORT = 5555
@@ -197,6 +202,16 @@ def _items(payload: dict) -> tuple[PhoneItem, ...] | None:
   return tuple(item for item in map(_item, entries[:MAX_ITEMS]) if item is not None)
 
 
+def paired(payload: dict, token: str | None) -> bool:
+  """The datagram carries the phone's pairing token. Without one on the comma, nothing is heard."""
+  tok = payload.get("tok")
+  return bool(token) and isinstance(tok, str) and hmac.compare_digest(tok.encode(), token.encode())
+
+
+def phone_token() -> str | None:
+  return Params().get(TOKEN_PARAM)
+
+
 def parse_payload(payload: dict) -> ExternalNav:
   sdk_ages = [age for age in (_age_s(payload, "tmap_age_ms"), _age_s(payload, "kakao_age_ms")) if age is not None]
   return ExternalNav(
@@ -213,8 +228,9 @@ def parse_payload(payload: dict) -> ExternalNav:
 
 
 class ExternalNavSource:
-  def __init__(self, port: int = EXTERNAL_PORT, car=None, route_source=None, fleet_status=None):
+  def __init__(self, port: int = EXTERNAL_PORT, car=None, route_source=None, fleet_status=None, token=phone_token):
     self.port = port
+    self.token = token  # the pairing token the datagrams must carry, read for each one, so a new pairing applies at once
     self.car = car  # TeslaDestinationSource.car, for the answers; None leaves the car out
     self.route_source = route_source
     self.fleet_status = fleet_status
@@ -274,8 +290,9 @@ class ExternalNavSource:
 
       try:
         payload = json.loads(data)
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or not paired(payload, self.token()):
           continue
+        del payload["tok"]
         accepted = self.route_source.receive(payload) if self.route_source is not None else True
         if accepted and self.route_source is not None and payload.get("trip", 0) and self.route_source.closed():
           payload = {**payload, "destination_lat": 0, "destination_lon": 0}
