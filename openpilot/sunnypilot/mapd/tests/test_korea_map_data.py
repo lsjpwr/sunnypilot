@@ -1752,7 +1752,7 @@ def phone_tick(*navs, starts=(), end=None, near=lambda *a: [], **attrs):
 
 
 class TestPhoneItems(unittest.TestCase):
-  """sp-knavlink-tesla's cameras and bumps stand in for the database's while the phone can see."""
+  """TesPilot's cameras and bumps stand in for the database's while the phone can see."""
 
   def test_a_phone_camera_brakes_in_place_of_the_database_one(self):
     data = phone_tick(phone_nav(phone_item(limit=50)))

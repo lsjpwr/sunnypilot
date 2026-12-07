@@ -17,7 +17,7 @@ destination_lat/lon is where the phone app guides to; 0/0 means guidance ended. 
 destination_name and via (up to 5 {"lat", "lon", "name"}, in order) come with them from the
 phone app, which sends its trip to the car through tesla.py.
 
-The phone app sp-knavlink-tesla (TMAP and Kakao Navi SDKs) adds, twice a second (its README has the full format):
+The phone app TesPilot (Kakao Navi SDK) adds, twice a second (the format is in TesPilot's docs/comma-link.md):
 
   {"v": 1, "gps_age_ms": 800, "tmap_age_ms": 300, "kakao_age_ms": 400,
    "items": [{"k": "cam", "lat": 37.5, "lon": 127.0, "d": 211, "lim": 50, "age": 300, "rear": true, "sig": true}]}

@@ -17,7 +17,7 @@ ROUTE_CORRIDOR_M of the route while the car is on one, else within CAMERA_CORRID
 heading line; the sign keeps the wider cone. SpeedLimitAssist would hold it behind a
 confirmation prompt under 80 km/h and add the speed limit offset on top.
 
-While the phone app (sp-knavlink-tesla: the TMAP and Kakao Navi SDKs) is connected, its cameras and bumps stand in
+While the phone app (TesPilot: the Kakao Navi SDK) is connected, its cameras and bumps stand in
 for the database's (update_from_phone). Each says where it stands, so all of the above -- the slowdown point, the
 pass hold, the exclusions, the recent list -- treats them alike. 구간단속 sections stay with the database. A phone
 camera also takes the place, zone and facing of the database camera it is the same as (phone_camera): the vendors'

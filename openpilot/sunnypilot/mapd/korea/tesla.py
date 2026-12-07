@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 tesla: reads the destination the car's own navigation is guiding to, through Tesla's
 servers while the phone is connected, and shares it with the phone through NavDestination.
 
-The other way too: the trip the phone app (sp-knavlink-tesla) guides, which reaches this
+The other way too: the trip the phone app (TesPilot) guides, which reaches this
 module through KoreaMapData, is sent to the car, and what the car guides to goes back to
 the phone in the comma's answer to each datagram (external_source.py). Whichever of the
 phone and the car changed its destination last wins. The destination is the one command

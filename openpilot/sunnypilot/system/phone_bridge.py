@@ -5,7 +5,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-phone_bridge: the HTTP side of the phone app (sp-knavlink-tesla). The app reads what the mici HUD
+phone_bridge: the HTTP side of the phone app (TesPilot). The app reads what the mici HUD
 shows; only a phone that was paired with the code on the comma's screen can.
 
 Runs while PhoneBridgeEnabled is on, driving or parked. It reads messages and params and publishes
