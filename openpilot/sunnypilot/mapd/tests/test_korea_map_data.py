@@ -83,6 +83,8 @@ def make_data(link=None, camera=None, external=None):
   data._section_prev = None
   data._section_passed = None
   data._from_phone = None
+  data._along = None
+  data._carrying = False
   return data
 
 
@@ -1636,6 +1638,82 @@ class TestCameraPassHold(unittest.TestCase):
 
 
 M_PER_DEG_LON = 88200.  # at 37.5 N
+
+
+def gps_lost(m):
+  """The fuser dead-reckoning with no GPS, m metres east of east(0): a fix, but no gpsOK."""
+  return SimpleNamespace(**{**vars(valid_fix(37.5000, 127.0200 + m / M_PER_DEG_LON)), "gpsOK": False})
+
+
+NO_FIX = SimpleNamespace(hasFix=False, gpsOK=False)  # the fuser has given up
+
+
+class TestCarryAlongTheRoute(unittest.TestCase):
+  """Once the GPS fuser gives up in a long tunnel, the car goes on along the phone's route line by vEgo."""
+
+  LINE = [(37.5000, 127.0200), (37.5000, 127.0200 + 20000. / M_PER_DEG_LON)]  # 20 km east
+
+  def drive(self, *fixes, v_ego=25., latest=None):
+    """One update_location a second per fix, at v_ego."""
+    data = make_data()
+    data.last_position = data.last_bearing = None
+    line = self.LINE
+    data.route_source = SimpleNamespace(latest=latest or (lambda: (line, [])), set_position=lambda lat, lon: None)
+    car = SimpleNamespace(vEgo=v_ego)
+    for t, fix in enumerate(fixes):
+      data.sm = StubSM({'gpsLocationSP': fix, 'carState': car})
+      with mock.patch("openpilot.sunnypilot.mapd.live_map_data.korea_map_data.time.monotonic", return_value=float(t)):
+        data.update_location()
+    return data
+
+  def east_of_start(self, data):
+    return (data.last_position.longitude - self.LINE[0][1]) * M_PER_DEG_LON
+
+  def test_the_car_goes_on_along_the_line_once_the_fuser_gives_up(self):
+    data = self.drive(valid_fix(), gps_lost(25.), NO_FIX, NO_FIX)
+    self.assertTrue(data.localizer_valid)
+    self.assertAlmostEqual(self.east_of_start(data), 75., delta=1.)
+    self.assertAlmostEqual(data.last_position.latitude, 37.5, places=5)
+    self.assertAlmostEqual(data.last_bearing, 90., delta=1.)
+    self.assertEqual(data.route, self.LINE)  # on the line, so it is still the route the lookups get
+
+  def test_while_the_fuser_still_has_a_fix_its_place_stands(self):
+    data = self.drive(valid_fix(), gps_lost(30.))
+    self.assertAlmostEqual(self.east_of_start(data), 30., delta=.1)
+
+  def test_without_a_route_line_the_fix_goes_as_before(self):
+    data = self.drive(valid_fix(), NO_FIX, latest=lambda: ([], []))
+    self.assertFalse(data.localizer_valid)
+    self.assertAlmostEqual(self.east_of_start(data), 0., delta=.1)
+
+  def test_a_gps_fix_off_the_line_carries_nothing(self):
+    data = self.drive(valid_fix(37.5000 + 100. / 111000., 127.0200), NO_FIX)  # 100 m north: another road
+    self.assertFalse(data.localizer_valid)
+
+  def test_a_new_line_carries_nothing(self):
+    # the phone rerouted: how far along the old line says nothing about the new one
+    data = self.drive(valid_fix(), NO_FIX, latest=lambda: (list(self.LINE), []))
+    self.assertFalse(data.localizer_valid)
+
+  def test_it_stops_at_the_end_of_the_line(self):
+    data = self.drive(valid_fix(), NO_FIX, NO_FIX, v_ego=12000.)  # 24 km in two ticks: past the 20 km line
+    self.assertFalse(data.localizer_valid)
+
+  def test_it_stops_at_the_carry_limit(self):
+    with mock.patch("openpilot.sunnypilot.mapd.live_map_data.korea_map_data.ROUTE_CARRY_MAX_M", 60.):
+      self.assertTrue(self.drive(valid_fix(), NO_FIX, NO_FIX).localizer_valid)  # 50 m
+      self.assertFalse(self.drive(valid_fix(), NO_FIX, NO_FIX, NO_FIX).localizer_valid)  # 75 m
+
+  def test_it_logs_how_far_vego_was_off_but_never_where(self):
+    with mock.patch("openpilot.sunnypilot.mapd.live_map_data.korea_map_data.cloudlog") as log:
+      self.drive(valid_fix(), NO_FIX, NO_FIX, valid_fix(37.5000, 127.0200 + 80. / M_PER_DEG_LON))
+    lines = [call.args[0] % call.args[1:] for call in log.info.call_args_list]
+    self.assertEqual([line for line in lines if "carry" in line], [
+      "korea_map: GPS fuser gave up 25 m after the last GPS fix on the route line; carrying the car along it",
+      "korea_map: GPS back after carrying the car 50 m along the route line, +5 m from where vEgo put it",
+    ])
+
+
 DB_CAMERA = Camera(lat=37.5000, lon=127.0300, limit_kph=80, distance_m=882., section_m=0, kind=CAMERA_SPEED)
 DB_BUMP = Bump(lat=37.5000, lon=127.0250, kind=BUMP_TRAPEZOID, distance_m=441.)
 

@@ -31,6 +31,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
+import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
@@ -45,7 +46,7 @@ from openpilot.sunnypilot.mapd.korea.db import (BUMP_ARCH, BUMP_MAX_DISTANCE_M, 
                                                  across_the_road, at_section_end, excluded, mtime_or_none)
 from openpilot.sunnypilot.mapd.korea.external_source import ExternalNav, ExternalNavSource, PhoneItem
 from openpilot.sunnypilot.mapd.korea.geo import haversine
-from openpilot.sunnypilot.mapd.korea.route import RouteSource, curve_targets, distance_to_route
+from openpilot.sunnypilot.mapd.korea.route import RouteSource, curve_targets, distance_to_route, point_along, route_progress
 from openpilot.sunnypilot.mapd.korea.tesla import TeslaDestinationSource, Trip
 from openpilot.sunnypilot.mapd.live_map_data.base_map_data import BaseMapData, MAX_SPEED_LIMIT
 from openpilot.sunnypilot.navd.helpers import Coordinate
@@ -81,6 +82,10 @@ SECTION_TRAVEL_FACTOR = 1.5
 SECTION_TRAVEL_SLACK_M = 2000.
 
 FACING_NAMES = {FACING_FRONT: "front", FACING_REAR: "rear", FACING_BOTH: "both"}  # anything else is unknown
+
+# m: how far carry_along_route moves the car along the phone's route line once the GPS fuser has given up. 인제양양터널,
+# the longest tunnel in Korea, is about 11 km.
+ROUTE_CARRY_MAX_M = 15000.
 
 # s, how fresh the phone app has to be for its cameras and bumps to stand in for the database's: one of its
 # two navigation SDKs has spoken within PHONE_SDK_STALE_S (TMAP went 8 s quiet at a time on a highway replay), and a
@@ -216,6 +221,8 @@ class KoreaMapData(BaseMapData):
                bumps_path: str = KOREA_BUMPS_PATH, external: ExternalNavSource | None = None,
                route_source: RouteSource | None = None, tesla: TeslaDestinationSource | None = None):
     super().__init__()
+    # carState too: carry_along_route moves the car along the route line by vEgo once the GPS fuser has given up
+    self.sm = messaging.SubMaster(['gpsLocationSP', 'carState'])
     self.cameras_path = cameras_path
     self.links_path = links_path
     self.bumps_path = bumps_path
@@ -260,6 +267,9 @@ class KoreaMapData(BaseMapData):
     self._slowdown_last: Camera | None = None  # last tick's slowdown_camera, for note_passed_camera
     self._pass_hold: Camera | None = None  # the camera just passed, while pass_hold_point keeps its limit
     self._from_phone: bool | None = None  # where the cameras came from last tick; logged when it changes
+    # (route line, metres along it, metres carried since the last GPS fix on it, time.monotonic()): carry_along_route
+    self._along: tuple[list[tuple[float, float]], float, float, float] | None = None
+    self._carrying = False  # the car's place is the carried one, not the fuser's
 
   def _db_mtimes(self) -> tuple[float | None, ...]:
     """When each database file was last written; None for one that is not there."""
@@ -413,6 +423,8 @@ class KoreaMapData(BaseMapData):
     self.slowdown_camera = None
     self.bump = None
 
+    self.carry_along_route(location, self.route_source.latest()[0] if self.route_source is not None else [], time.monotonic())
+
     # Kept apart from open_db() below on purpose: the route thread must keep tracking our
     # position, and self.route must stay current, even while the camera/link database is
     # still being copied down or has just been dropped after a corrupt read -- neither is a
@@ -475,6 +487,58 @@ class KoreaMapData(BaseMapData):
         cloudlog.exception("korea_map: dropping the database after a query error")
     if phone is not None:
       self.update_from_phone(phone, lat, lon)
+
+  def carry_along_route(self, location, route: list[tuple[float, float]], now: float) -> None:
+    """Put the car on the phone's route line, moved along it by vEgo, once the GPS fuser has given up: a long tunnel.
+
+    The fuser dead-reckons on vEgo and the yaw rate until its position std reaches 50 m, about 1 km without GPS
+    (0.57-1.04 km in replays of the 2026-11-08 drive), and then the fix goes, and every slowdown target with it
+    (publish_targets): 10 km of an 11 km tunnel would go by with none. Its error is almost all sideways, from the
+    heading drifting (1.1 km after those 11 km, 10 degrees off); on the line that error does not arise, and the
+    distance along it is what vEgo measures, within 0.1 % of the GPS on 2026-09/11 drives. So a GPS fix on the line
+    marks how far along it the car is, each tick without GPS adds vEgo, and once the fuser has given up the car is
+    put there, heading along the line, until the GPS is back, the line ends or ROUTE_CARRY_MAX_M is used up. A GPS
+    fix off the line means the car has left the route, and nothing is carried; nor on a new line, which how far
+    along the old one says nothing about."""
+    along, self._along = self._along, None
+    if along is not None and along[0] is not route:
+      along = None
+    if location.gpsOK:
+      lat, lon = self.last_position.latitude, self.last_position.longitude
+      progress = route_progress(route, lat, lon) if distance_to_route(route, lat, lon) <= ROUTE_CORRIDOR_M else None
+      if self._carrying:
+        self._carrying = False
+        if along is not None and progress is not None:
+          # how far vEgo was off along the line: what the next tunnel's carry will be off by too
+          expected = along[1] + self.sm['carState'].vEgo * (now - along[3])
+          cloudlog.info("korea_map: GPS back after carrying the car %.0f m along the route line, %+.0f m from where vEgo put it",
+                        along[2], progress - expected)
+        else:
+          cloudlog.info("korea_map: GPS back off the route line the car was carried along")
+      if progress is not None:
+        self._along = (route, progress, 0., now)
+      return
+    if along is None:
+      return
+    line, progress, carried, then = along
+    # ponytail: vEgo at the tick times the 1 s since the last, not integrated between; a tunnel is driven at a steady speed
+    step = self.sm['carState'].vEgo * (now - then)
+    point = point_along(line, progress + step)
+    if point is None or carried + step > ROUTE_CARRY_MAX_M:
+      if self._carrying:
+        cloudlog.info("korea_map: stopped carrying the car after %.0f m along the route line", carried)
+      self._carrying = False
+      return
+    self._along = (line, progress + step, carried + step, now)
+    if location.hasFix:
+      return  # the fuser still dead-reckons, on a heading that follows the road where the line may cut a corner
+    self.last_position = Coordinate(point[0], point[1])
+    self.last_bearing = point[2]
+    self.localizer_valid = True
+    if not self._carrying:
+      cloudlog.info("korea_map: GPS fuser gave up %.0f m after the last GPS fix on the route line; carrying the car along it",
+                    carried + step)
+      self._carrying = True
 
   def update_from_phone(self, items: tuple[PhoneItem, ...], lat: float, lon: float) -> None:
     """The phone app's items in place of the database's: the nearest camera the kind toggles and the exclusions let
