@@ -181,6 +181,14 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     for _ in range(2):  # disabled -> enabled -> turning
       self.scc_m.update(True, False, kph(v_ego_kph), 0., kph(v_cruise_kph))
 
+  def approach(self, first_m, distance_m, velocity, start_s, v_ego_kph, v_cruise_kph, car_m=0.):
+    """The same camera first seen first_m ahead, out where its slowdown has not started, then distance_m ahead: a
+    camera seen first inside its start ramps from where it was seen (test below)."""
+    self.put_point(first_m, velocity, start_s=start_s, car_m=car_m + distance_m - first_m)
+    self.run_at(v_ego_kph, v_cruise_kph)
+    self.put_point(distance_m, velocity, start_s=start_s, car_m=car_m)
+    self.run_at(v_ego_kph, v_cruise_kph)
+
   def test_a_point_ahead_brings_the_target_down_along_the_decel(self):
     self.put_point(300., kph(80))
     self.run_at(110, 125)
@@ -234,10 +242,10 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     # the camera, and just firm enough to reach the limit there however little too fast
     for v_kph in (110, 120):
       ramp_m = START_1KM * kph(v_kph) - 150.
-      self.put_point(ramp_m + 5., kph(100), start_s=START_1KM)
+      self.put_point(ramp_m + 5., kph(100), start_s=START_1KM, car_m=-v_kph * 100.)  # a camera of its own each time
       self.run_at(v_kph, v_kph)
       assert self.scc_m.state == MapState.enabled, v_kph
-      self.put_point(ramp_m - 10., kph(100), start_s=START_1KM)
+      self.put_point(ramp_m - 10., kph(100), start_s=START_1KM, car_m=-v_kph * 100. + 15.)
       self.run_at(v_kph, v_kph)
       assert self.scc_m.is_active, v_kph
 
@@ -245,15 +253,13 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     # auto SLA holds the car at 115 under a 125 set speed: the slowdown starts 1150 m before the camera, 1000 m
     # before its point, as if 115 were set
     decel = (kph(115) ** 2 - kph(100) ** 2) / (2. * (1000. - kph(100) * TARGET_OFFSET))
-    self.put_point(900., kph(100), start_s=START_1KM)
-    self.run_at(115, 125)
+    self.approach(1100., 900., kph(100), START_1KM, 115, 125)
     self.assertAlmostEqual(self.scc_m.output_v_target, ramp(900., kph(100), decel), places=3)
 
   def test_a_camera_slowdown_holds_the_speed_it_started_from(self):
     # started at 120: 500 m on at 105, the target is still on the ramp from 120, not a fresh one from 105
     decel = (kph(120) ** 2 - kph(100) ** 2) / (2. * (1050. - kph(100) * TARGET_OFFSET))
-    self.put_point(1000., kph(100), start_s=START_1KM)
-    self.run_at(120, 120)
+    self.approach(1100., 1000., kph(100), START_1KM, 120, 120)
     assert self.scc_m.is_active
     self.put_point(500., kph(100), start_s=START_1KM, car_m=500.)
     self.run_at(105, 120)
@@ -275,20 +281,34 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
 
   def test_the_next_camera_is_worked_out_from_the_cars_speed_again(self):
     # the hold is per camera: past one held at 120, the next is worked out from the 110 the car has then
-    self.put_point(1000., kph(100), start_s=START_1KM)
-    self.run_at(120, 120)
+    self.approach(1100., 1000., kph(100), START_1KM, 120, 120)
     decel = (kph(110) ** 2 - kph(100) ** 2) / (2. * (950. - kph(100) * TARGET_OFFSET))
-    self.put_point(800., kph(100), start_s=START_1KM, car_m=1500.)
-    self.run_at(110, 120)
+    self.approach(1000., 800., kph(100), START_1KM, 110, 120, car_m=1500.)
     self.assertAlmostEqual(self.scc_m.output_v_target, ramp(800., kph(100), decel), places=3)
 
   def test_a_camera_slowdown_starts_no_further_out_than_cameras_are_seen(self):
     # 2000 m at 100 km/h would be 2400 m at 120, but cameras come into view at CAMERA_MAX_DISTANCE_M: start there,
     # or the target would step down the moment the camera shows up
     decel = (kph(120) ** 2 - kph(100) ** 2) / (2. * (CAMERA_MAX_DISTANCE_M - 150. - kph(100) * TARGET_OFFSET))
-    self.put_point(1500., kph(100), start_s=2. * START_1KM)
-    self.run_at(120, 120)
+    self.approach(CAMERA_MAX_DISTANCE_M - 150., 1500., kph(100), 2. * START_1KM, 120, 120)
     self.assertAlmostEqual(self.scc_m.output_v_target, ramp(1500., kph(100), decel), places=3)
+
+  def test_a_camera_first_seen_inside_its_start_ramps_from_where_it_was_seen(self):
+    # 60 km/h as the car passes one camera, the next, a 30, shows up 190 m before its point: the target starts at the
+    # car's speed and comes down evenly to reach 30 there, not 60 to 45 at once and then too soft
+    decel = (kph(60) ** 2 - kph(30) ** 2) / (2. * (190. - kph(30) * TARGET_OFFSET))
+    self.put_point(190., kph(30), start_s=START_1KM)
+    self.run_at(60, 80)
+    self.assertAlmostEqual(self.scc_m.output_v_target, kph(60), places=3)
+    self.put_point(100., kph(30), start_s=START_1KM, car_m=90.)
+    self.run_at(50, 80)
+    self.assertAlmostEqual(self.scc_m.output_v_target, ramp(100., kph(30), decel), places=3)
+
+  def test_a_camera_first_seen_inside_its_start_is_still_held_to_the_strength(self):
+    # too late to make it gently: never firmer than MapSlowdownDecel, as from a start
+    self.put_point(100., kph(30), start_s=START_1KM)
+    self.run_at(80, 80)
+    self.assertAlmostEqual(self.scc_m.output_v_target, ramp(100., kph(30), 0.6), places=3)
 
   def test_a_camera_slowdown_is_never_firmer_than_the_strength(self):
     # 145 down to a 30 school zone from 725 m (500 m at 100 km/h) would take 1.4: the strength's 0.6 starts it earlier

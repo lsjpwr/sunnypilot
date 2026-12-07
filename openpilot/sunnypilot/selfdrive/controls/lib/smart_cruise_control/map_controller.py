@@ -96,6 +96,8 @@ class SmartCruiseControlMap:
     self._camera_key: tuple[float, float] | None = None
     self._camera_v = 0.
     self._camera_started = False
+    # the ramp's length, fixed for a camera first seen inside its own start (_camera_allowed); None: from the start
+    self._camera_ramp: float | None = None
     # LastGPSPosition as last read, and how far and for how long the car has gone on from it since (_carried)
     self._position_key: tuple[float, float] | None = None
     self._carried_m = 0.
@@ -234,17 +236,25 @@ class SmartCruiseControlMap:
     Before the start it is never under the speed whose start is where the car is: slowed by traffic or a red
     light short of the start, the car may pick up to that speed, as one arriving at it would. Worked out from
     the lower speed, the slowdown came out at its gentlest and held the car a few km/h over the camera's
-    limit all the way in (39 km/h 650 m before a 30 camera after a red light, 2026-10-09)."""
+    limit all the way in (39 km/h 650 m before a 30 camera after a red light, 2026-10-09).
+
+    A camera first seen already inside its start, too fast for it, ramps from where it was seen instead: mapd hands
+    over only the nearest camera, so the next one shows up as the car passes the one in front of it, and a turn or
+    an engagement can put the car inside a start too. Ramped from the start, the target stepped down at once and
+    the rest came too soft (60 km/h, a 30 camera seen 190 m before its point: 60 to 45 at once, then 0.24 m/s^2
+    where an even 0.57 would do)."""
     margin = point.get("margin_m", 0.)
     if point["start_s"] <= 0.:
       return allowed_speed(tv, self.slowdown_decel, d)  # no start set: the strength alone, as before 2026-10-07
     key = (point["latitude"], point["longitude"])
     if key != self._camera_key:
-      self._camera_key, self._camera_started = key, False
+      self._camera_key, self._camera_started, self._camera_ramp = key, False, None
+      if self.v_ego > tv and d + margin < min(point["start_s"] * self.v_ego, CAMERA_MAX_DISTANCE_M):
+        self._camera_v, self._camera_started, self._camera_ramp = self.v_ego, True, d
     if not self._camera_started:
       self._camera_v = max(self.v_ego, (d + margin) / point["start_s"])
     start = min(point["start_s"] * self._camera_v, CAMERA_MAX_DISTANCE_M)
-    ramp = max(start - margin, 0.)
+    ramp = self._camera_ramp if self._camera_ramp is not None else max(start - margin, 0.)
     needed = (self._camera_v ** 2 - tv ** 2) / (2. * max(ramp - tv * TARGET_OFFSET, 1.))
     v_allowed = allowed_speed(tv, max(RAMP_DECEL_MIN, min(needed, self.slowdown_decel)), d)
     if v_allowed < self.v_ego:
