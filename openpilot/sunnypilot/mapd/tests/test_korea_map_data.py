@@ -1286,8 +1286,8 @@ class TestSideRoadCamera(unittest.TestCase):
 class TestCurvesOnlyOnTheRoute(unittest.TestCase):
   """The curves follow the slowdown camera's rule: the route's curves count only while the car
   is on the route. RouteSource keeps a polyline the car has left until a reroute succeeds --
-  3 s at best, minutes with no signal, and again every time Tesla's nav and TMAP disagree about
-  the way. A curve on that road is not on ours, and slowing for it is a phantom brake."""
+  3 s at best, minutes with no signal, and again every time Tesla's nav and the phone's route line
+  disagree about the way. A curve on that road is not on ours, and slowing for it is a phantom brake."""
 
   # ~97 m east, then ~100 m north: a corner worth ~12 m/s.
   CORNER = [(37.5000, 127.0200), (37.5000, 127.0211), (37.5009, 127.0211)]
@@ -1318,7 +1318,7 @@ class TestSection(unittest.TestCase):
   END = Camera(lat=37.6000, lon=127.0600, limit_kph=100, distance_m=5286., section_m=0, kind=CAMERA_SECTION_END)
   START2 = Camera(lat=37.6000, lon=127.0600, limit_kph=100, distance_m=4., section_m=0, kind=CAMERA_SECTION)
   END2 = Camera(lat=37.6000, lon=127.1200, limit_kph=100, distance_m=5286., section_m=0, kind=CAMERA_SECTION_END)
-  ALONG = [(37.6000, 126.9990), (37.6000, 127.1300)]  # a TMAP route along the road
+  ALONG = [(37.6000, 126.9990), (37.6000, 127.1300)]  # a route line along the road
   NOTHING = SimpleNamespace(section_starts_near=lambda lat, lon: [], section_end_ahead=lambda *a, **k: None)
 
   def make(self, starts=(), end=None):

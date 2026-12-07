@@ -10,7 +10,7 @@ import unittest
 
 from openpilot.sunnypilot.mapd.korea.geo import haversine
 from openpilot.sunnypilot.mapd.korea.route import (A_LAT_MAX, DAILY_REQUEST_CAP, MIN_V_MS, RequestBudget, arrived,
-                                                   curve_targets, distance_to_route, in_korea, route_progress)
+                                                   curve_targets, distance_to_route, in_korea, point_along, route_progress)
 
 
 class TestInKorea(unittest.TestCase):
@@ -265,3 +265,23 @@ class TestRouteProgress(unittest.TestCase):
 
   def test_no_route_is_infinitely_far(self):
     self.assertEqual(route_progress([], 37.5, 127.0), float("inf"))
+
+
+class TestPointAlong(unittest.TestCase):
+  ROUTE = [(37.5000, 127.0000), (37.5000, 127.0000), (37.5000, 127.0100), (37.5100, 127.0100)]  # a repeated point, east, north
+
+  def test_a_point_part_way_along_a_leg_and_the_legs_bearing(self):
+    lat, lon, heading = point_along(self.ROUTE, haversine(37.5, 127.0, 37.5, 127.01) + 100.)
+    self.assertAlmostEqual(haversine(37.5, 127.01, lat, lon), 100., delta=.5)
+    self.assertGreater(lat, 37.5)
+    self.assertLess(min(heading % 360., 360. - heading % 360.), .5)  # north
+
+  def test_the_start_takes_the_first_leg_with_a_length(self):
+    lat, lon, heading = point_along(self.ROUTE, 0.)
+    self.assertEqual((lat, lon), (37.5, 127.0))
+    self.assertAlmostEqual(heading, 90., delta=.5)
+
+  def test_nothing_past_either_end_or_without_a_route(self):
+    self.assertIsNone(point_along(self.ROUTE, 3000.))
+    self.assertIsNone(point_along(self.ROUTE, -1.))
+    self.assertIsNone(point_along([], 0.))

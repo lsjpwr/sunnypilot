@@ -76,11 +76,11 @@ STICKY_FAR = (100, "고속도로", [(37.53022, 127.0500), (37.53022, 127.0620)])
 MAIN_60 = (60, "큰길", [(37.5400, 127.0500), (37.5400, 127.0620)])
 SIDE_10 = (10, "이면도로", [(37.54013, 127.0500), (37.54013, 127.0620)])
 
-# a TMAP route along MAIN_60, and one ~1.1 km north that the car is not on
+# a route line along MAIN_60, and one ~1.1 km north that the car is not on
 ROUTE_ON_MAIN = [(37.5400, 127.0490), (37.5400, 127.0630)]
 ROUTE_ELSEWHERE = [(37.5500, 127.0490), (37.5500, 127.0630)]
 
-# A 110 km/h highway and a 40 km/h ramp 4 m north of it, with the TMAP line 3 m north of the highway:
+# A 110 km/h highway and a 40 km/h ramp 4 m north of it, with the route line 3 m north of the highway:
 # nearer the ramp than the road it follows (2026-10-03, ramp limits picked on highways).
 HIGHWAY_110 = (110, "고속도로", [(37.5600, 127.0500), (37.5600, 127.0620)])
 RAMP_40 = (40, "램프", [(37.560036, 127.0500), (37.560036, 127.0620)])

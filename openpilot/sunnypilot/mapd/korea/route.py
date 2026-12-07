@@ -16,15 +16,15 @@ import math
 import threading
 import time
 
-from openpilot.sunnypilot.mapd.korea.geo import closest_point_on_segment, haversine, M_PER_DEG_LAT, point_segment_distance
+from openpilot.sunnypilot.mapd.korea.geo import bearing, closest_point_on_segment, haversine, M_PER_DEG_LAT, point_segment_distance
 
 # Everything this feature serves is inside South Korea, so a coordinate outside it is a
 # provider bug or a hostile answer either way. Generous on purpose: the box covers Jeju
 # and Ulleungdo, and it is a sanity check, not a service area.
 KOREA_BBOX = (33., 39., 124., 132.)  # min_lat, max_lat, min_lon, max_lon
 
-# A 300 km route at TMAP's resolution is a few thousand points. 5000 is a runaway guard,
-# not a real limit -- a bigger answer means the request was not what we think it was.
+# A 300 km route line from the phone is a few thousand points. 5000 is a runaway guard,
+# not a real limit -- a bigger line means the phone sent something other than a route.
 MAX_ROUTE_POINTS = 5000
 MIN_ROUTE_POINTS = 2
 
@@ -83,6 +83,22 @@ def route_progress(route: list[tuple[float, float]], lat: float, lon: float) -> 
   return along + haversine(route[i][0], route[i][1], plat, plon)
 
 
+def point_along(route: list[tuple[float, float]], along_m: float) -> tuple[float, float, float] | None:
+  """The point along_m metres along the polyline, and the line's bearing there; None past either end or without a
+  route."""
+  if len(route) < MIN_ROUTE_POINTS or along_m < 0.:
+    return None
+  for a, b in itertools.pairwise(route):
+    length = haversine(a[0], a[1], b[0], b[1])
+    if length <= 0.:
+      continue
+    if along_m <= length:
+      share = along_m / length
+      return a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, bearing(a[0], a[1], b[0], b[1])
+    along_m -= length
+  return None
+
+
 # SCC-Map ramps its target down at MapSlowdownDecel (0.5-1.2 m/s^2), which at the gentlest 0.5 takes
 # about 1.2 km to bring 125 km/h down to the 20 km/h floor; a curve seen later than its ramp needs
 # steps the target down and the planner brakes at its 1.2 cap. A far curve costs nothing: its ramp
@@ -96,10 +112,10 @@ CURVE_HORIZON_M = 2000.
 # 180 degree bend still reads 0.54 or more, the least with a straight lead-in of 4/pi radii.
 MIN_STRAIGHT_LINE_RATIO = 0.5
 # m. Curvature is measured through the vertices at least this far along the route either side of a
-# vertex, not through its raw neighbours: a TMAP joint can put a vertex 1-3 m past the last one and
-# 20-30 cm off the line, which three raw points read as a ~230 m radius (2026-10-03: 33 of 34 route
-# curve slowdowns had no curve under them). Real vertices keep a sampled arc exact, and a curve worth
-# slowing for is far longer than this.
+# vertex, not through its raw neighbours: a joint in a route line can put a vertex 1-3 m past the last
+# one and 20-30 cm off the line, which three raw points read as a ~230 m radius (2026-10-03: 33 of 34
+# route curve slowdowns had no curve under them). Real vertices keep a sampled arc exact, and a curve
+# worth slowing for is far longer than this.
 CURVE_BASELINE_M = 25.
 # Matches _A_LAT_REG_MAX in smart_cruise_control/vision_controller.py:31. The two
 # controllers feed the same longitudinal planner, so disagreeing here would show up as one

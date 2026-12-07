@@ -135,7 +135,7 @@ BUMP_CORRIDOR_M = 20.
 ROUTE_CORRIDOR_M = 30.
 # On the route, a link counts only when this near the route line. It rules out side roads like the
 # 10 km/h one of 2026-09-30, 15-25 m off the 60 road, but it cannot pick among the rest: a ramp runs
-# within metres of the main road and the TMAP line is no closer to the true road than that.
+# within metres of the main road and the phone's route line is no closer to the true road than that.
 ROUTE_FILTER_M = 10.
 
 # 구간단속. Both directions of a section share their end points -- one direction's start stands
