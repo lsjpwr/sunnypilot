@@ -18,6 +18,17 @@ Each tree takes about 3 GB inside `docker_data.vhdx`, which only grows. The scri
 
 After changing the script, rerun the known answer: `compare_tests.py 8422adbfb 0700a230b` must report at least 30 fixed by the candidate (a flaky base test can add one), 12 failing in both, no new failures, and MISRA opendbc 1 -> 1 and panda 5 -> 5 findings with 0 new.
 
+## Quick run
+
+```sh
+python tools/korea/quick_tests.py [paths]               # the working tree; default mapd and controls
+python tools/korea/quick_tests.py --rev <sha> [paths]   # what <sha> holds
+```
+
+It copies the files that differ into a tree compare_tests.py already built, runs `tools/test_runner.py` there (mapd and controls take about 12 s), and puts the tree's own files back. Nothing is rebuilt and LFS files are not copied, so a changed submodule, `.capnp`, `.pyx`, C/C++ or LFS file still needs compare_tests.py. Restore a tree only through the script: it is not a git repo (`git checkout` fails there), and compare_tests.py reuses it as its base, so a copied file left behind makes the base run test the candidate.
+
+The local `.git/hooks/pre-push` (not in the repo, after git-lfs's own step) runs it with `--rev` on the tip of each push to korea-dev, since the car installs korea-dev. A failure, or a run over 15 minutes, blocks the push. Exit 75 only warns: sp-build down or busy with compare_tests.py, no built tree, or a submodule apart from it, so a pin bump goes out without the quick run. `git push --no-verify` skips it.
+
 ## Lint
 
 Run ruff on the host at the version `uv.lock` pins: `uvx ruff@<version> check <files>`. The host's own `ruff` is older and cannot parse the repo's rule list. The main checkout and opendbc each have a local `.git/hooks/pre-commit` (not in the repo) that runs it on the staged Python files.
