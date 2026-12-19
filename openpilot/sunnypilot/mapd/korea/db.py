@@ -75,7 +75,8 @@ CAMERA_KIND_PARAMS = {
 
 # Which way a camera faces, from the 경기남부 police list (police_cameras): the public standard data says
 # nothing about it. A 후면 camera photographs the rear plate after the car has passed, so korea_map_data
-# holds the limit past every camera not known to face the front. Here for the same reason as CAMERA_*.
+# holds the limit past every camera not known to face the front, or with KoreaCameraPassHoldRearOnly only past one
+# known to photograph the rear. Here for the same reason as CAMERA_*.
 FACING_UNKNOWN = 0
 FACING_FRONT = 1
 FACING_REAR = 2   # 후면

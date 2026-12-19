@@ -543,7 +543,8 @@ class TestKoreaSectionsOnCruise(OpenpilotTestCase):
   def test_each_section_holds_its_items_in_order(self, schema):
     assert _section_keys(schema, "cruise", "korea_speed_cameras") == [
       "KoreaCameraSpeedEnabled", "KoreaCameraSignalEnabled", "KoreaCameraSectionEnabled",
-      "KoreaCameraZoneEnabled", "KoreaCameraMobileExclude", "KoreaCameraMargin", "KoreaCameraPassHold", "KoreaCameraSlowdownDistance", "MapSlowdownDecel",
+      "KoreaCameraZoneEnabled", "KoreaCameraMobileExclude", "KoreaCameraMargin", "KoreaCameraPassHold",
+      "KoreaCameraPassHoldRearOnly", "KoreaCameraSlowdownDistance", "MapSlowdownDecel",
       "KoreaCameraExcludePick", "KoreaCameraExcludeCount", "KoreaCameraExcludeUndo",
       "KoreaMapApiKey"]
     assert _section_keys(schema, "cruise", "korea_speed_bumps") == [
@@ -641,6 +642,12 @@ class TestKoreaCameraKindsRemote(OpenpilotTestCase):
     assert _references_capability_field(item.get("enablement"), "has_longitudinal_control")
     assert _references_capability_field(item.get("enablement"), "has_icbm")
     assert _references_param_equals(item.get("enablement"), "MapDataSource", 1)
+
+  def test_the_rear_only_choice_is_a_toggle_gated_like_the_pass_hold(self, schema):
+    item = _find_item(schema, "KoreaCameraPassHoldRearOnly")
+    assert item is not None
+    assert item.get("widget") == "toggle"
+    assert item.get("enablement") == _find_item(schema, "KoreaCameraPassHold").get("enablement")
 
 
 class TestKoreaCameraExcludeRemote(OpenpilotTestCase):

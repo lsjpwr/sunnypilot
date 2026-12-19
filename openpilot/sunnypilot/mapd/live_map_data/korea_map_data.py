@@ -21,7 +21,8 @@ While the phone app (TesPilot: the Kakao Navi SDK) is connected, its cameras and
 for the database's (update_from_phone). Each says where it stands, so all of the above -- the slowdown point, the
 pass hold, the exclusions, the recent list -- treats them alike. 구간단속 sections stay with the database. A phone
 camera also takes the place, zone and facing of the database camera it is the same as (phone_camera): the vendors'
-coordinates differ from the database's, and the phone knows neither a zone nor which way a camera faces.
+coordinates differ from the database's, and the phone knows no zone, and which way a camera faces only
+when its SDK calls it rear.
 """
 import datetime
 import json
@@ -66,8 +67,9 @@ BUMP_TRAPEZOID_SPEED_RANGE = (20, 50)
 # m, how far before a camera to be at its limit. Bounds, not the default -- that lives in
 # params_keys.h, like the bump speeds.
 CAMERA_MARGIN_RANGE = (0, 300)
-# m, how far past a camera not known to face the front to keep its limit: a 후면 camera photographs the rear
-# plate after the car has passed. Bounds, like CAMERA_MARGIN_RANGE.
+# m, how far past a camera not known to face the front (KoreaCameraPassHoldRearOnly: one known to photograph the
+# rear) to keep its limit: a 후면 camera photographs the rear plate after the car has passed. Bounds, like
+# CAMERA_MARGIN_RANGE.
 CAMERA_PASS_HOLD_RANGE = (0, 300)
 # m, how far before a camera to start slowing for it at CAMERA_SLOWDOWN_SPEED. SCC-Map scales the start with
 # the car's speed and caps it at CAMERA_MAX_DISTANCE_M, where cameras come into view; 0 leaves the start to the
@@ -82,6 +84,7 @@ SECTION_TRAVEL_FACTOR = 1.5
 SECTION_TRAVEL_SLACK_M = 2000.
 
 FACING_NAMES = {FACING_FRONT: "front", FACING_REAR: "rear", FACING_BOTH: "both"}  # anything else is unknown
+REAR_FACINGS = (FACING_REAR, FACING_BOTH)  # known to photograph the rear plate
 
 # m: how far carry_along_route moves the car along the phone's route line once the GPS fuser has given up. 인제양양터널,
 # the longest tunnel in Korea, is about 11 km.
@@ -180,8 +183,9 @@ def phone_camera(item: PhoneItem, lat: float, lon: float, db: KoreaMapDB | None 
   A fixed camera takes the place of the nearest database camera of the same limit within PHONE_MATCH_M: the
   vendors' coordinates differ from the database's, and everything keyed on a place (the distance, the ramp, the
   exclusions, the recent list) then agrees with the database's. Only then may it be a protected zone's (the phone
-  has no zones), and it faces the front only when every candidate does; the SDK's rear always wins. Nothing near,
-  no database or a failed lookup leave the phone's own place and values. A mobile spot is no fixed camera: no match."""
+  has no zones), and it faces the front, or the rear (양방향 too), only when every candidate does; the SDK's rear
+  always wins. Nothing near, no database or a failed lookup leave the phone's own place and values. A mobile spot is
+  no fixed camera: no match."""
   if item.kind == "cam":
     kind = CAMERA_MOBILE if item.mobile else CAMERA_SIGNAL if item.signal else CAMERA_SPEED
   elif item.kind in ("sec_start", "sec_end"):
@@ -200,7 +204,12 @@ def phone_camera(item: PhoneItem, lat: float, lon: float, db: KoreaMapDB | None 
   clat, clon = (near[0].lat, near[0].lon) if near else (item.lat, item.lon)
   if item.kind == "cam" and any(c.kind == CAMERA_ZONE for c in near):
     kind = CAMERA_ZONE
-  facing = FACING_REAR if item.rear else FACING_FRONT if near and all(c.facing == FACING_FRONT for c in near) else FACING_UNKNOWN
+  if item.rear or (near and all(c.facing in REAR_FACINGS for c in near)):
+    facing = FACING_REAR
+  elif near and all(c.facing == FACING_FRONT for c in near):
+    facing = FACING_FRONT
+  else:
+    facing = FACING_UNKNOWN
   return Camera(lat=clat, lon=clon, limit_kph=item.limit_kph, distance_m=haversine(lat, lon, clat, clon),
                 section_m=0, kind=kind, facing=facing)
 
@@ -260,6 +269,7 @@ class KoreaMapData(BaseMapData):
     self.camera_margin = 0
     self.camera_slowdown_m = 0
     self.camera_pass_hold = 0
+    self.camera_pass_hold_rear_only = False
     self.camera_exclude: tuple[tuple[float, float], ...] = ()
     self._camera_exclude_raw: str | None = None  # parsed and logged only when it changes
     # kept across restarts: the driver may exclude one only after the next boot
@@ -568,7 +578,8 @@ class KoreaMapData(BaseMapData):
 
   def note_passed_camera(self) -> None:
     """Put the slowdown camera the car has just passed at the front of KoreaCameraRecent, and hold its limit
-    a while unless it faces the front (pass_hold_point).
+    a while (pass_hold_point) unless it faces the front, or with camera_pass_hold_rear_only, only if it is known
+    to photograph the rear.
 
     Passed: it left the slot from within SECTION_PASS_M, and not to a nearer camera, which only stands
     in front of it, nor while it still holds the slot -- stopped beside a camera, GPS noise moves its
@@ -579,7 +590,8 @@ class KoreaMapData(BaseMapData):
       return
     if cur is not None and ((cur.lat, cur.lon) == (prev.lat, prev.lon) or cur.distance_m <= prev.distance_m):
       return
-    hold = prev.facing != FACING_FRONT and self.camera_pass_hold > 0
+    wanted = prev.facing in REAR_FACINGS if self.camera_pass_hold_rear_only else prev.facing != FACING_FRONT
+    hold = wanted and self.camera_pass_hold > 0
     if hold:
       self._pass_hold = prev
     # before its old entry goes, so an id is never given twice and a stale pick finds nothing
@@ -685,6 +697,7 @@ class KoreaMapData(BaseMapData):
     self.camera_margin = get_sanitize_int_param("KoreaCameraMargin", *CAMERA_MARGIN_RANGE, self.params)
     self.camera_slowdown_m = get_sanitize_int_param("KoreaCameraSlowdownDistance", *CAMERA_SLOWDOWN_RANGE, self.params)
     self.camera_pass_hold = get_sanitize_int_param("KoreaCameraPassHold", *CAMERA_PASS_HOLD_RANGE, self.params)
+    self.camera_pass_hold_rear_only = self.params.get_bool("KoreaCameraPassHoldRearOnly")
     pressed = self.apply_exclude_buttons()
     raw = self.params.get("KoreaCameraExclude") or ""
     if raw != self._camera_exclude_raw:
@@ -786,7 +799,8 @@ class KoreaMapData(BaseMapData):
   def pass_hold_point(self) -> tuple[float, float, float] | None:
     """The camera just passed as an SCC-Map target at the car, as camera_point is inside its margin: its limit
     until the car is camera_pass_hold metres from the pole as the crow flies. A 후면 camera measures past the
-    pole, where next_camera has already let it go; a camera off the police list may be one."""
+    pole, where next_camera has already let it go; a camera off the police list may be one, and is held too unless
+    camera_pass_hold_rear_only."""
     hold, car = self._pass_hold, self.last_position
     if hold is None or car is None:
       return None

@@ -263,7 +263,7 @@ class TestDue(unittest.TestCase):
     self.assertFalse(camera_refresh.CameraRefresher(self.path)._due())
 
   def test_a_fresh_database_without_facings_is_due(self):
-    """Built before the facing column: every camera would be held past its pole until the weekly refresh."""
+    """Built before the facing column: every camera's facing would stay unknown until the weekly refresh."""
     seed(self.path, 5)
     drop_facing(self.path)
     self.assertTrue(camera_refresh.CameraRefresher(self.path)._due())

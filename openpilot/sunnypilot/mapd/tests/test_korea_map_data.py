@@ -78,6 +78,7 @@ def make_data(link=None, camera=None, external=None):
   data._slowdown_last = None
   data._pass_hold = None
   data.camera_pass_hold = 60
+  data.camera_pass_hold_rear_only = False
   data.localizer_valid = True
   data.section = None
   data._section_prev = None
@@ -906,6 +907,12 @@ class TestReadCameraParams(OpenpilotTestCase):
     Params().put("KoreaCameraPassHold", 500, block=True)
     self.assertEqual(self.read().camera_pass_hold, 300)
 
+  def test_the_pass_hold_is_for_every_camera_not_known_to_face_the_front_unless_chosen(self):
+    self.assertIs(Params().get_default_value("KoreaCameraPassHoldRearOnly"), False)
+    self.assertFalse(self.read().camera_pass_hold_rear_only)
+    Params().put_bool("KoreaCameraPassHoldRearOnly", True, block=True)
+    self.assertTrue(self.read().camera_pass_hold_rear_only)
+
   def test_the_exclusions_are_read_as_points(self):
     self.assertEqual(self.read().camera_exclude, ())  # unset: no camera excluded
     Params().put("KoreaCameraExclude", "[[37.5, 127.02], [37.6, 127.1]]", block=True)
@@ -1563,17 +1570,19 @@ def signal_camera(limit, distance, lat, lon, facing=FACING_UNKNOWN):
 
 
 class TestCameraPassHold(unittest.TestCase):
-  """Past a camera not known to face the front, its limit holds at the car until camera_pass_hold metres past it:
-  a 후면 camera photographs the rear plate after the car has passed."""
+  """Past a camera not known to face the front (camera_pass_hold_rear_only: one known to photograph the rear), its
+  limit holds at the car until camera_pass_hold metres past it: a 후면 camera photographs the rear plate after the
+  car has passed."""
 
   POLE = (37.5000, 127.0204)  # ~35 m east of where valid_fix puts the car
   M_PER_DEG_LON = 88200.      # at 37.5 N
 
-  def pass_pole(self, camera, hold=60):
+  def pass_pole(self, camera, hold=60, rear_only=False):
     """Two update_locations: next_camera answers the camera, then lets it go."""
     data = make_data()
     data.sm = SingleLocationSM(valid_fix())
     data.camera_pass_hold = hold
+    data.camera_pass_hold_rear_only = rear_only
     ahead = [camera]
     data.db = SimpleNamespace(
       reload_if_changed=lambda: False,
@@ -1607,6 +1616,12 @@ class TestCameraPassHold(unittest.TestCase):
 
   def test_a_front_facing_camera_lets_go_at_the_pole(self):
     self.assertEqual(self.targets(self.pass_pole(signal_camera(50, 35., *self.POLE, facing=FACING_FRONT)), 10.), [])
+
+  def test_rear_only_holds_past_a_camera_known_to_photograph_the_rear_and_no_other(self):
+    for facing, held in ((FACING_REAR, 1), (FACING_BOTH, 1), (FACING_UNKNOWN, 0), (FACING_FRONT, 0)):
+      with self.subTest(facing=facing):
+        data = self.pass_pole(signal_camera(50, 35., *self.POLE, facing=facing), rear_only=True)
+        self.assertEqual(len(self.targets(data, 10.)), held)
 
   def test_it_lets_go_past_the_hold_for_good(self):
     data = self.pass_pole(signal_camera(50, 35., *self.POLE))
@@ -1933,7 +1948,7 @@ class TestPhoneCameraMatchesTheDatabase(unittest.TestCase):
     ("every candidate faces front", False, [db_camera(110., facing=FACING_FRONT), db_camera(120., facing=FACING_FRONT)], FACING_FRONT),
     ("one candidate is not known to face front", False, [db_camera(110., facing=FACING_FRONT), db_camera(120.)], FACING_UNKNOWN),
     ("a candidate faces rear", False, [db_camera(110., facing=FACING_FRONT), db_camera(120., facing=FACING_REAR)], FACING_UNKNOWN),
-    ("a candidate faces both ways", False, [db_camera(110., facing=FACING_BOTH)], FACING_UNKNOWN),
+    ("every candidate photographs the rear", False, [db_camera(110., facing=FACING_BOTH), db_camera(120., facing=FACING_REAR)], FACING_REAR),
     ("nothing near", False, [], FACING_UNKNOWN),
   ])
   def test_the_facing(self, _, rear, candidates, expected):
@@ -1978,6 +1993,13 @@ class TestPhoneCameraMatchesTheDatabase(unittest.TestCase):
     data = phone_tick(parsed_nav(entry(40.)), parsed_nav(entry(400., limit=60)), near=only_limit(50, [db_camera(45.)]))
     self.assertEqual(data.camera_recent[0][:2], east(45.))
     self.assertEqual((data._pass_hold.lat, data._pass_hold.lon), east(45.))
+
+  def test_rear_only_holds_past_a_phone_camera_either_source_calls_rear(self):
+    for rear, facing, held in ((True, FACING_UNKNOWN, True), (False, FACING_BOTH, True), (False, FACING_UNKNOWN, False)):
+      with self.subTest(rear=rear, facing=facing):
+        data = phone_tick(parsed_nav(entry(40., rear=rear)), parsed_nav(entry(400., limit=60)),
+                          near=only_limit(50, [db_camera(45., facing=facing)]), camera_pass_hold_rear_only=True)
+        self.assertEqual(data._pass_hold is not None, held)
 
   def test_the_database_is_asked_only_as_far_as_the_first_camera_that_passes(self):
     calls = []
