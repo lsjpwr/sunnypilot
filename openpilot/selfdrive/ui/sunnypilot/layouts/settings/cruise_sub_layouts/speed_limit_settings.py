@@ -28,7 +28,8 @@ MAP_SOURCE_BUTTONS = [tr("OpenStreetMap"), tr("Korea Public Data")]
 
 MAP_SOURCE_DESCRIPTIONS = [
   tr("OpenStreetMap: worldwide coverage. Enables curve slowdown from map geometry."),
-  tr("Korea Public Data: speed limits and speed cameras from the Korean public datasets. " +
+  tr("Korea Public Data: speed limits, speed cameras and speed bumps from the Korean public datasets. " +
+     "The phone app's cameras and bumps take their place while it is connected. " +
      "No map curve data -- Smart Cruise Control - Vision covers curves."),
 ]
 
@@ -93,9 +94,9 @@ class SpeedLimitSettingsLayout(Widget):
 
     self._external_nav = toggle_item_sp(
       title=lambda: tr("External Navigation Input"),
-      description=tr("Accept speed limit and speed camera data from a companion navigation app on the " +
-                     "local network. Leave this off unless you are running one -- the built-in offline " +
-                     "map database works without it."),
+      description=tr("Accept speed limit, speed camera and speed bump data from a companion navigation app " +
+                     "on the local network. Leave this off unless you are running one -- the built-in " +
+                     "offline map database works without it."),
       param="KoreaExternalNavEnabled")
 
     self._api_key = ListItemSP(
@@ -108,30 +109,19 @@ class SpeedLimitSettingsLayout(Widget):
       ))
 
     self._camera_speed = toggle_item_sp(
-      title=lambda: tr("Speed Cameras"),
-      description=tr("Slow down for fixed cameras that enforce speed only. Turning a type off also " +
-                     "hides its cameras from the speed limit ahead sign."),
+      title=lambda: tr("Camera Slowdown"),
+      description=tr("Slow down for speed cameras, signal and protected zone cameras included. They come " +
+                     "from the phone app while it is connected, and from the Korean public database " +
+                     "otherwise. Turning this off also hides them from the speed limit ahead sign. " +
+                     "Section Enforcement has its own toggle."),
       param="KoreaCameraSpeedEnabled")
-
-    self._camera_signal = toggle_item_sp(
-      title=lambda: tr("Signal + Speed Cameras"),
-      description=tr("Slow down for intersection cameras that enforce both red lights and speed. " +
-                     "Turning a type off also hides its cameras from the speed limit ahead sign."),
-      param="KoreaCameraSignalEnabled")
 
     self._camera_section = toggle_item_sp(
       title=lambda: tr("Section Enforcement"),
-      description=tr("Slow down at the start and end cameras of average-speed sections. The speed " +
-                     "between them is not held. Turning a type off also hides its cameras from the " +
-                     "speed limit ahead sign."),
+      description=tr("Slow down at the start and end cameras of average-speed sections. Between them, Auto " +
+                     "Speed Limit Assist (Tesla) keeps your average speed at the limit. Turning this off " +
+                     "stops both, and hides these cameras from the speed limit ahead sign."),
       param="KoreaCameraSectionEnabled")
-
-    self._camera_zone = toggle_item_sp(
-      title=lambda: tr("Protected Zones"),
-      description=tr("Slow down for cameras in school and senior protection zones. A camera inside a " +
-                     "zone follows this toggle whatever else it enforces. Turning a type off also " +
-                     "hides its cameras from the speed limit ahead sign."),
-      param="KoreaCameraZoneEnabled")
 
     self._camera_mobile = toggle_item_sp(
       title=lambda: tr("Exclude Mobile Cameras"),
@@ -142,8 +132,7 @@ class SpeedLimitSettingsLayout(Widget):
                      "supplies the cameras."),
       param="KoreaCameraMobileExclude")
 
-    self._camera_kinds = (self._camera_speed, self._camera_signal, self._camera_section, self._camera_zone,
-                          self._camera_mobile)
+    self._camera_kinds = (self._camera_speed, self._camera_section, self._camera_mobile)
 
     self._camera_margin = option_item_sp(
       title=lambda: tr("Camera Arrival Margin"),
@@ -165,8 +154,8 @@ class SpeedLimitSettingsLayout(Widget):
 
     self._speed_bump = toggle_item_sp(
       title=lambda: tr("Speed Bump Slowdown"),
-      description=tr("Slow down for speed bumps from the Korean public database. Needs " +
-                     "korea_bumps.sqlite on the device -- without it this does nothing."),
+      description=tr("Slow down for speed bumps. They come from the phone app while it is connected, and " +
+                     "from the Korean public database (korea_bumps.sqlite) otherwise."),
       param="KoreaSpeedBumpEnabled")
 
     self._auto_download = toggle_item_sp(
@@ -176,17 +165,10 @@ class SpeedLimitSettingsLayout(Widget):
                      "runs on an unmetered connection. Leave it off to copy the files by hand."),
       param="KoreaMapAutoDownload")
 
-    self._bump_arch_speed = option_item_sp(
-      title=lambda: tr("Arch Bump Target Speed"),
+    self._bump_speed = option_item_sp(
+      title=lambda: tr("Bump Target Speed"),
       param="KoreaSpeedBumpArchSpeed",
       min_value=20, max_value=40,
-      label_callback=self._get_bump_speed_label,
-      inline=True)
-
-    self._bump_trapezoid_speed = option_item_sp(
-      title=lambda: tr("Flat-Top Bump Target Speed"),
-      param="KoreaSpeedBumpTrapezoidSpeed",
-      min_value=20, max_value=50,
       label_callback=self._get_bump_speed_label,
       inline=True)
 
@@ -220,8 +202,7 @@ class SpeedLimitSettingsLayout(Widget):
       self._camera_margin,
       self._camera_slowdown,
       self._speed_bump,
-      self._bump_arch_speed,
-      self._bump_trapezoid_speed,
+      self._bump_speed,
       self._auto_download,
       LineSeparatorSP(40),
       self._speed_limit_offset_type,
@@ -272,8 +253,8 @@ class SpeedLimitSettingsLayout(Widget):
   def _get_bump_speed_label(value):
     # This names the speed the car will actually decelerate to at a bump, so unlike a
     # label-only swap it must convert, not just relabel -- the stored/backend-clamped
-    # value is always km/h (BUMP_ARCH_SPEED_RANGE / BUMP_TRAPEZOID_SPEED_RANGE in
-    # korea_map_data.py), but the displayed number follows the user's unit preference.
+    # value is always km/h (BUMP_SPEED_RANGE in korea_map_data.py), but the displayed
+    # number follows the user's unit preference.
     if ui_state.is_metric:
       return f"{value} {tr('km/h')}"
     return f"{value * CV.KPH_TO_MPH:.1f} {tr('mph')}"
@@ -302,10 +283,9 @@ class SpeedLimitSettingsLayout(Widget):
     bump_available = is_korea and has_long_or_icbm
     self._speed_bump.action_item.set_enabled(bump_available)
     bump_on = bump_available and ui_state.params.get_bool("KoreaSpeedBumpEnabled")
-    self._bump_arch_speed.action_item.set_enabled(bump_on)
-    self._bump_trapezoid_speed.action_item.set_enabled(bump_on)
+    self._bump_speed.action_item.set_enabled(bump_on)
 
-    # The kind toggles are not gated on longitudinal control: a kind that is off also leaves
+    # The camera toggles are not gated on longitudinal control: cameras that are off also leave
     # the speed limit ahead sign, which every car shows. The margin and the slowdown start only
     # move the SCC-Map slowdown, so they get the same gate as Speed Bump Slowdown.
     for toggle in self._camera_kinds:

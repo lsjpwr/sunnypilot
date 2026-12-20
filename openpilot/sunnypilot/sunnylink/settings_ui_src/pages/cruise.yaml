@@ -193,7 +193,8 @@ sections:
       title: Map Data Source
       description: Which map database feeds speed limits and road names. OpenStreetMap also
         provides curve geometry for Smart Cruise Control - Map; the Korean public database
-        provides speed cameras instead.
+        provides speed cameras and speed bumps instead, and the phone app's take their place
+        while it is connected.
       options:
       - value: 0
         label: OpenStreetMap
@@ -383,22 +384,14 @@ sections:
       - $ref: '#/macros/not_engaged'
 - id: korea_speed_cameras
   title: Korea Speed Cameras
-  description: Which fixed cameras from the Korean public database slow the car, and how early
+  description: Which speed cameras slow the car, and how early
   items:
   - key: KoreaCameraSpeedEnabled
     widget: toggle
-    title: Speed Cameras
-    description: Slow down for fixed cameras that enforce speed only. Turning a type off also hides its cameras
-      from the speed limit ahead sign.
-    enablement:
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: KoreaCameraSignalEnabled
-    widget: toggle
-    title: Signal + Speed Cameras
-    description: Slow down for intersection cameras that enforce both red lights and speed. Turning a type off
-      also hides its cameras from the speed limit ahead sign.
+    title: Camera Slowdown
+    description: Slow down for speed cameras, signal and protected zone cameras included. They come from the phone
+      app while it is connected, and from the Korean public database otherwise. Turning this off also hides them
+      from the speed limit ahead sign. Section Enforcement has its own toggle.
     enablement:
     - type: param
       key: MapDataSource
@@ -406,17 +399,9 @@ sections:
   - key: KoreaCameraSectionEnabled
     widget: toggle
     title: Section Enforcement
-    description: Slow down at the start and end cameras of average-speed sections. The speed between them is not
-      held. Turning a type off also hides its cameras from the speed limit ahead sign.
-    enablement:
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: KoreaCameraZoneEnabled
-    widget: toggle
-    title: Protected Zones
-    description: Slow down for cameras in school and senior protection zones. A camera inside a zone follows this
-      toggle whatever else it enforces. Turning a type off also hides its cameras from the speed limit ahead sign.
+    description: Slow down at the start and end cameras of average-speed sections. Between them, Auto Speed Limit
+      Assist (Tesla) keeps your average speed at the limit. Turning this off stops both, and hides these cameras
+      from the speed limit ahead sign.
     enablement:
     - type: param
       key: MapDataSource
@@ -456,31 +441,13 @@ sections:
   - key: KoreaCameraPassHold
     widget: option
     title: Camera Pass Hold
-    description: Keep a camera's limit this far past it, unless the police list it as front-facing. Rear-facing
-      (후면) cameras photograph the rear plate after the car passes. The Rear-Facing Only toggle below narrows this
-      to cameras known to do so. 0 lets go at the pole.
+    description: Keep a camera's limit this far past it when it is known to photograph the rear plate, which means
+      rear-facing (후면) or both-way cameras on the police list, and cameras the phone app marks as rear-facing.
+      Any other camera lets go at the pole. 0 lets go there every time.
     min: 0
     max: 300
     step: 10
     unit: m
-    enablement:
-    - type: any
-      conditions:
-      - type: capability
-        field: has_longitudinal_control
-        equals: true
-      - type: capability
-        field: has_icbm
-        equals: true
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: KoreaCameraPassHoldRearOnly
-    widget: toggle
-    title: 'Camera Pass Hold: Rear-Facing Only'
-    description: Hold the limit past a camera only when it is known to photograph the rear plate, which means rear-facing
-      or both-way cameras on the police list, and cameras the phone app marks as rear-facing. Turn this off to hold
-      past every camera not known to face the front. Camera Pass Hold sets the distance.
     enablement:
     - type: any
       conditions:
@@ -591,13 +558,13 @@ sections:
       equals: 1
 - id: korea_speed_bumps
   title: Korea Speed Bumps
-  description: Speed bumps from the Korean public database
+  description: Speed bumps from the phone app or the Korean public database
   items:
   - key: KoreaSpeedBumpEnabled
     widget: toggle
     title: Speed Bump Slowdown
-    description: Slow down for speed bumps from the Korean public database. Needs korea_bumps.sqlite on the
-      device — without it this does nothing.
+    description: Slow down for speed bumps. They come from the phone app while it is connected, and from the Korean
+      public database (korea_bumps.sqlite) otherwise.
     enablement:
     - type: any
       conditions:
@@ -612,34 +579,9 @@ sections:
       equals: 1
   - key: KoreaSpeedBumpArchSpeed
     widget: option
-    title: Arch Bump Target Speed
+    title: Bump Target Speed
     min: 20
     max: 40
-    step: 1
-    unit:
-      metric: km/h
-      imperial: mph
-    visibility:
-    - type: param
-      key: KoreaSpeedBumpEnabled
-      equals: true
-    enablement:
-    - type: any
-      conditions:
-      - type: capability
-        field: has_longitudinal_control
-        equals: true
-      - type: capability
-        field: has_icbm
-        equals: true
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: KoreaSpeedBumpTrapezoidSpeed
-    widget: option
-    title: Flat-Top Bump Target Speed
-    min: 20
-    max: 50
     step: 1
     unit:
       metric: km/h
@@ -667,8 +609,8 @@ sections:
   - key: KoreaExternalNavEnabled
     widget: toggle
     title: External Navigation Input
-    description: Accept speed limit and speed camera data from a companion navigation app on the local network. Leave
-      this off unless you are running one — the built-in offline map database works without it.
+    description: Accept speed limit, speed camera and speed bump data from a companion navigation app on the local
+      network. Leave this off unless you are running one — the built-in offline map database works without it.
     enablement:
     - $ref: '#/macros/offroad'
     - type: param
@@ -677,8 +619,8 @@ sections:
   - key: KoreaRouteCurveEnabled
     widget: toggle
     title: Slow Down for Route Curves
-    description: Slow down ahead of curves on the route fetched for the destination. Turn this off to keep
-      the route for speed cameras and bumps without slowing for its curves.
+    description: Slow down ahead of curves on the route line from the phone app. Turn this off to keep the route
+      line for speed cameras and bumps without slowing for its curves.
     enablement:
     - type: param
       key: MapDataSource

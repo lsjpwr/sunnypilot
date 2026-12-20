@@ -10,8 +10,8 @@ speed_limit_settings.py:_update_state() enables three action items on different 
   - _api_key requires MapDataSource == korea only -- it stays enabled onroad.
   - _speed_bump requires MapDataSource == korea AND (longitudinal control or ICBM), since
     it ultimately drives SmartCruiseControlMap, which cannot act without one of those;
-    _bump_arch_speed and _bump_trapezoid_speed additionally require KoreaSpeedBumpEnabled.
-  - the four camera kind toggles require MapDataSource == korea only -- they also filter the
+    _bump_speed additionally requires KoreaSpeedBumpEnabled.
+  - the camera toggles (_camera_kinds) require MapDataSource == korea only -- they also filter the
     speed limit ahead sign, which every car shows; _camera_margin also requires long or ICBM.
 Previously uncovered by any committed test. Drives the real _update_state() on a real
 constructed layout rather than reimplementing the predicate.
@@ -126,27 +126,24 @@ class TestSpeedLimitSettingsKoreaGating(OpenpilotTestCase):
     ui_state.has_longitudinal_control = True
     ui_state.has_icbm = False
 
-    with subtests.test(case="korea + bump off -> toggle enabled, both speeds disabled"):
+    with subtests.test(case="korea + bump off -> toggle enabled, speed disabled"):
       ui_state.params.put("MapDataSource", int(MapSource.korea), block=True)
       ui_state.params.put_bool("KoreaSpeedBumpEnabled", False, block=True)
       layout._update_state()
       self.assertTrue(layout._speed_bump.action_item.enabled)
-      self.assertFalse(layout._bump_arch_speed.action_item.enabled)
-      self.assertFalse(layout._bump_trapezoid_speed.action_item.enabled)
+      self.assertFalse(layout._bump_speed.action_item.enabled)
 
-    with subtests.test(case="korea + bump on -> both speeds enabled"):
+    with subtests.test(case="korea + bump on -> speed enabled"):
       ui_state.params.put_bool("KoreaSpeedBumpEnabled", True, block=True)
       layout._update_state()
-      self.assertTrue(layout._bump_arch_speed.action_item.enabled)
-      self.assertTrue(layout._bump_trapezoid_speed.action_item.enabled)
+      self.assertTrue(layout._bump_speed.action_item.enabled)
 
     with subtests.test(case="osm -> everything bump-related disabled even with the toggle on"):
       ui_state.params.put("MapDataSource", int(MapSource.osm), block=True)
       ui_state.params.put_bool("KoreaSpeedBumpEnabled", True, block=True)
       layout._update_state()
       self.assertFalse(layout._speed_bump.action_item.enabled)
-      self.assertFalse(layout._bump_arch_speed.action_item.enabled)
-      self.assertFalse(layout._bump_trapezoid_speed.action_item.enabled)
+      self.assertFalse(layout._bump_speed.action_item.enabled)
 
     with subtests.test(case="korea + no longitudinal + no icbm -> everything bump-related disabled " +
                             "even with the toggle on (SmartCruiseControlMap could not act anyway)"):
@@ -156,8 +153,7 @@ class TestSpeedLimitSettingsKoreaGating(OpenpilotTestCase):
       ui_state.has_icbm = False
       layout._update_state()
       self.assertFalse(layout._speed_bump.action_item.enabled)
-      self.assertFalse(layout._bump_arch_speed.action_item.enabled)
-      self.assertFalse(layout._bump_trapezoid_speed.action_item.enabled)
+      self.assertFalse(layout._bump_speed.action_item.enabled)
 
     with subtests.test(case="korea + icbm only (no full longitudinal) -> still enabled"):
       ui_state.has_longitudinal_control = False

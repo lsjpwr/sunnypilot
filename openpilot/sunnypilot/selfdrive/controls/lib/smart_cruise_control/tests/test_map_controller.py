@@ -17,7 +17,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.sunnypilot.mapd import MapSource
 from openpilot.sunnypilot.mapd.korea.db import BUMP_MAX_DISTANCE_M, CAMERA_KIND_PARAMS, CAMERA_MAX_DISTANCE_M
 from openpilot.sunnypilot.mapd.korea.route import CURVE_HORIZON_M, MIN_V_MS
-from openpilot.sunnypilot.mapd.live_map_data.korea_map_data import BUMP_ARCH_SPEED_RANGE, BUMP_TRAPEZOID_SPEED_RANGE, CAMERA_SLOWDOWN_RANGE
+from openpilot.sunnypilot.mapd.live_map_data.korea_map_data import BUMP_SPEED_RANGE, CAMERA_SLOWDOWN_RANGE
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.map_controller import POSITION_CARRY_MAX_S, R, SLOWDOWN_DECEL_MIN, \
                                                                                      TARGET_OFFSET, SmartCruiseControlMap
 from openpilot.common.test import OpenpilotTestCase
@@ -122,9 +122,9 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.assertTrue(controller._get_enabled())
 
   def test_korea_source_is_also_gated_on_the_external_nav_toggle(self):
-    """Curve targets (korea_map_data.py) need a fetched route, and KoreaExternalNavEnabled
-    is what starts the route thread -- so the state machine must not stay off just because
-    the unrelated speed-bump toggle is off."""
+    """Curve targets (korea_map_data.py) need the phone app's route line, and KoreaExternalNavEnabled
+    is what lets it in -- so the state machine must not stay off just because the unrelated
+    speed-bump toggle is off."""
     self.params.put("MapDataSource", int(MapSource.korea), block=True)
     self.korea_toggles_off()
     controller = SmartCruiseControlMap()
@@ -232,8 +232,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     def needed(v_from, v_to):
       return (v_from ** 2 - v_to ** 2) / (2. * SLOWDOWN_DECEL_MIN) + v_to * TARGET_OFFSET
     assert CURVE_HORIZON_M >= needed(kph(125), MIN_V_MS)  # a hairpin off a 125 km/h road
-    slowest_bump = kph(min(BUMP_ARCH_SPEED_RANGE[0], BUMP_TRAPEZOID_SPEED_RANGE[0]))
-    assert BUMP_MAX_DISTANCE_M >= needed(kph(60), slowest_bump)  # the slowest bump setting on a 60 road
+    assert BUMP_MAX_DISTANCE_M >= needed(kph(60), kph(BUMP_SPEED_RANGE[0]))  # the slowest bump setting on a 60 road
     # a camera is seen before its slowdown starts at 100 km/h; faster, the start is capped there (test below)
     assert CAMERA_MAX_DISTANCE_M >= CAMERA_SLOWDOWN_RANGE[1]
 

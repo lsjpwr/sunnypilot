@@ -207,8 +207,8 @@ class TestKoreaModeGating(OpenpilotTestCase):
 
     layout = DrivingLayoutMici()
     toggles = dict(layout._refresh_toggles)
-    keys = ("KoreaCameraSpeedEnabled", "KoreaCameraSignalEnabled", "KoreaCameraSectionEnabled", "KoreaCameraZoneEnabled",
-            "KoreaCameraMobileExclude")
+    keys = [key for key in toggles if key.startswith("KoreaCamera")]
+    self.assertEqual(keys, ["KoreaCameraSpeedEnabled", "KoreaCameraSectionEnabled", "KoreaCameraMobileExclude"])
 
     ui_state.started = True  # onroad is no reason to lock these
     ui_state.params.put("MapDataSource", int(MapSource.osm), block=True)

@@ -324,8 +324,8 @@ class TestClassifyKind(unittest.TestCase):
     self.assertEqual(classify_kind("가상(노면표시)"), BUMP_VIRTUAL)
 
   def test_unknown_shape_is_treated_as_arch(self):
-    """Arch carries the lowest target speed: guessing harsh costs comfort, guessing
-    gentle costs the suspension."""
+    """A real bump the car slows for: guessing that costs comfort, guessing a virtual one,
+    which next_bump skips, costs the suspension."""
     self.assertEqual(classify_kind(""), BUMP_ARCH)
     self.assertEqual(classify_kind(None), BUMP_ARCH)
     self.assertEqual(classify_kind("기타"), BUMP_ARCH)
@@ -392,7 +392,7 @@ class TestClassifyCamera(unittest.TestCase):
         self.assertEqual(classify_camera("99", position, "99"), kind)
 
   def test_a_zone_wins_over_everything_else(self):
-    """A school-zone signal camera answers to the zone toggle, not the signal one."""
+    """A school-zone section camera is a zone one: it answers to the camera slowdown toggle, not the section one."""
     self.assertEqual(classify_camera("2", "", "2"), CAMERA_ZONE)
     self.assertEqual(classify_camera("01+02", "", "02"), CAMERA_ZONE)
     self.assertEqual(classify_camera("99", "1", "1"), CAMERA_ZONE)

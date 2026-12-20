@@ -227,17 +227,16 @@ class RouteSource:
     self._started = None
     self._destination = None
     self._route = []
-    self._layers = []
     self._pending = {}
     self._count = 0
 
   def _clear(self):
-    self._route, self._layers, self._pending = [], [], {}
+    self._route, self._pending = [], {}
     self._applied = self._count = 0
 
   def latest(self):
     with self._lock:
-      return self._route, self._layers
+      return self._route
 
   def applied(self):
     with self._lock:
@@ -314,29 +313,19 @@ class RouteSource:
       return
     if parts != (count + 127) // 128 or not 0 <= part < parts or self._count not in (0, count):
       return
-    points, layers = piece.get("points"), piece.get("layers", [])
+    points = piece.get("points")  # the app's "layers", the line's tunnel and overpass spans, are ignored
     if not isinstance(points, list) or len(points) != min(128, count - part * 128):
-      return
-    if not isinstance(layers, list) or len(layers) > 128:
       return
     for p in points:
       if not isinstance(p, list) or len(p) != 2 or any(type(v) not in (int, float) for v in p) or not in_korea(p[1], p[0]):
         return
-    for span in layers:
-      if not isinstance(span, list) or len(span) != 2 or not all(_wire_int(v) for v in span) or not 0 <= span[0] < span[1] < count:
-        return
     if part in self._pending:
       return
     self._count = count
-    self._pending[part] = ([(float(p[1]), float(p[0])) for p in points], layers)
+    self._pending[part] = [(float(p[1]), float(p[0])) for p in points]
     if len(self._pending) != parts:
       return
-    route = [p for i in range(parts) for p in self._pending[i][0]]
-    spans = [span for i in range(parts) for span in self._pending[i][1]]
+    self._route = [p for i in range(parts) for p in self._pending[i]]
     self._pending = {}
     self._count = 0
-    if any(b[0] <= a[1] for a, b in itertools.pairwise(spans)):
-      return
-    self._route = route
-    self._layers = [route[start:end + 1] for start, end in spans]
     self._applied = self._wanted

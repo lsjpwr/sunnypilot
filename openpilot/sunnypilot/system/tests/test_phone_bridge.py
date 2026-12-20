@@ -594,7 +594,7 @@ class TestSettingsLocks:
     params.values["MapDataSource"] = 0
     assert settings_of(pair(OFFROAD)[0])[key]["reason"] == "requires"
 
-  @pytest.mark.parametrize("key", ["KoreaCameraSpeedEnabled", "KoreaCameraSignalEnabled", "KoreaCameraSectionEnabled", "KoreaCameraZoneEnabled"])
+  @pytest.mark.parametrize("key", ["KoreaCameraSpeedEnabled", "KoreaCameraSectionEnabled"])
   def test_camera_kinds_need_the_korean_source_and_nothing_else(self, settings_world, key):
     params, _, pair = settings_world
     assert settings_of(pair(DRIVING)[0])[key]["enabled"] is True

@@ -301,7 +301,7 @@ class TestSourceLoops(MapdSourceTestCase):
     self.assertTrue(built["map_data"].closed, "the sqlite handles stay open")
 
   def test_the_korea_loop_polls_the_car_only_with_external_nav(self):
-    """The Tesla thread feeds the route thread, so it follows the same toggle -- and is
+    """The Tesla thread feeds the route source, so it follows the same toggle -- and is
     released with everything else when the loop ends, or it keeps polling (and billing)
     for a source that is gone."""
     params = FakeParams(MapSource.korea, KoreaExternalNavEnabled=True)

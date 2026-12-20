@@ -227,9 +227,9 @@ def to_codes(value) -> set[int]:
 def classify_camera(enforcement, section_position, zone) -> int:
   """단속구분, 단속구간위치구분, 보호구역구분 -> one db.CAMERA_* kind.
 
-  The most specific kind wins: zone > section > signal > speed. A signal camera in a school
-  zone answers to the zone toggle, not the signal one. Anything unrecognised is
-  CAMERA_SPEED, so a code this build has never seen keeps the slowdown every camera had
+  The most specific kind wins: zone > section > signal > speed, so a section camera in a
+  school zone is a zone one and answers to the camera slowdown toggle. Anything unrecognised
+  is CAMERA_SPEED, so a code this build has never seen keeps the slowdown every camera had
   before kinds existed.
   """
   if to_codes(zone) & ZONE_CODES:
@@ -294,8 +294,8 @@ def classify_kind(text: str) -> int:
 
   Substring matching, not equality: agencies spell the same shape several ways
   (사다리꼴형 / 사다리꼴 / 사다리꼴식) and the standard has been revised. Anything
-  unrecognised falls through to BUMP_ARCH, which carries the lowest target speed --
-  guessing harsh only costs comfort, guessing gentle costs the suspension.
+  unrecognised falls through to BUMP_ARCH, a real bump the car slows for -- guessing that
+  only costs comfort, guessing BUMP_VIRTUAL, which next_bump skips, costs the suspension.
   """
   t = (text or "").strip()
   if "가상" in t:

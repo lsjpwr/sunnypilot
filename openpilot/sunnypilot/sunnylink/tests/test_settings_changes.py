@@ -42,6 +42,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.long_cost_tuning import (
 )
 from openpilot.sunnypilot.mapd.korea.db import CAMERA_KIND_PARAMS
 from openpilot.sunnypilot.mapd.live_map_data.korea_map_data import CAMERA_MARGIN_RANGE, CAMERA_PASS_HOLD_RANGE
+from openpilot.sunnypilot.system.phone_bridge_settings import ALLOWED_TITLES
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 
@@ -342,7 +343,6 @@ class TestKoreaSpeedBumpRemote(OpenpilotTestCase):
   @parameterized.expand([
     "KoreaSpeedBumpEnabled",
     "KoreaSpeedBumpArchSpeed",
-    "KoreaSpeedBumpTrapezoidSpeed",
   ], names=["key"])
   def test_bump_settings_require_a_capability(self, schema, key):
     """KoreaSpeedBumpEnabled ultimately drives SmartCruiseControlMap through the korea
@@ -350,7 +350,7 @@ class TestKoreaSpeedBumpRemote(OpenpilotTestCase):
     or ICBM -- same requirement as SmartCruiseControlMap itself (see
     TestSmartCruiseControlMapRemote below), and the tici/mici device gates
     (speed_limit_settings.py, mici toggles.py). Without this, a stock-ACC car could turn
-    the toggle on, set both target speeds, and nothing would ever happen."""
+    the toggle on, set the target speed, and nothing would ever happen."""
     item = _find_item(schema, key)
     assert item is not None, f"{key} not found"
     assert _references_capability_field(item.get("enablement"), "has_longitudinal_control")
@@ -365,27 +365,22 @@ class TestKoreaSpeedBumpRemote(OpenpilotTestCase):
     assert item is not None
     assert "offroad_only" not in _flatten_rule_types(item.get("enablement"))
 
-  def test_bump_speed_options_are_present_and_bounded(self, schema):
-    for key, low, high in (("KoreaSpeedBumpArchSpeed", 20, 40),
-                           ("KoreaSpeedBumpTrapezoidSpeed", 20, 50)):
-      item = _find_item(schema, key)
-      assert item is not None, f"{key} missing from settings_ui schema"
-      assert item.get("widget") == "option"
-      # The floor is SmartCruiseControl.MIN_V (20 km/h): the controller discards anything
-      # lower, so a remote surface offering it would be lying about what it does.
-      assert item.get("min") == low, f"{key} min is {item.get('min')}, expected {low}"
-      assert item.get("max") == high, f"{key} max is {item.get('max')}, expected {high}"
+  def test_the_bump_speed_is_present_and_bounded(self, schema):
+    item = _find_item(schema, "KoreaSpeedBumpArchSpeed")
+    assert item is not None, "KoreaSpeedBumpArchSpeed missing from settings_ui schema"
+    assert item.get("widget") == "option"
+    # The floor is SmartCruiseControl.MIN_V (20 km/h): the controller discards anything
+    # lower, so a remote surface offering it would be lying about what it does.
+    assert (item.get("min"), item.get("max")) == (20, 40)
 
-  def test_bump_speed_options_hide_when_the_feature_is_off(self, schema):
-    for key in ("KoreaSpeedBumpArchSpeed", "KoreaSpeedBumpTrapezoidSpeed"):
-      item = _find_item(schema, key)
-      assert item is not None
-      assert _references_param_equals(item.get("visibility"), "KoreaSpeedBumpEnabled", True), \
-        f"{key} must be hidden while KoreaSpeedBumpEnabled is off"
+  def test_the_bump_speed_hides_when_the_feature_is_off(self, schema):
+    item = _find_item(schema, "KoreaSpeedBumpArchSpeed")
+    assert item is not None
+    assert _references_param_equals(item.get("visibility"), "KoreaSpeedBumpEnabled", True)
 
   def test_bump_settings_apply_without_a_cycle(self, schema):
-    """korea_map_data reads all three every tick, so none of them needs a restart."""
-    for key in ("KoreaSpeedBumpEnabled", "KoreaSpeedBumpArchSpeed", "KoreaSpeedBumpTrapezoidSpeed"):
+    """korea_map_data reads both every tick, so neither needs a restart."""
+    for key in ("KoreaSpeedBumpEnabled", "KoreaSpeedBumpArchSpeed"):
       item = _find_item(schema, key)
       assert item is not None
       assert not item.get("needs_onroad_cycle"), f"{key} claims it takes an onroad cycle"
@@ -542,13 +537,12 @@ class TestKoreaSectionsOnCruise(OpenpilotTestCase):
 
   def test_each_section_holds_its_items_in_order(self, schema):
     assert _section_keys(schema, "cruise", "korea_speed_cameras") == [
-      "KoreaCameraSpeedEnabled", "KoreaCameraSignalEnabled", "KoreaCameraSectionEnabled",
-      "KoreaCameraZoneEnabled", "KoreaCameraMobileExclude", "KoreaCameraMargin", "KoreaCameraPassHold",
-      "KoreaCameraPassHoldRearOnly", "KoreaCameraSlowdownDistance", "MapSlowdownDecel",
+      "KoreaCameraSpeedEnabled", "KoreaCameraSectionEnabled", "KoreaCameraMobileExclude", "KoreaCameraMargin",
+      "KoreaCameraPassHold", "KoreaCameraSlowdownDistance", "MapSlowdownDecel",
       "KoreaCameraExcludePick", "KoreaCameraExcludeCount", "KoreaCameraExcludeUndo",
       "KoreaMapApiKey"]
     assert _section_keys(schema, "cruise", "korea_speed_bumps") == [
-      "KoreaSpeedBumpEnabled", "KoreaSpeedBumpArchSpeed", "KoreaSpeedBumpTrapezoidSpeed"]
+      "KoreaSpeedBumpEnabled", "KoreaSpeedBumpArchSpeed"]
     assert _section_keys(schema, "cruise", "korea_route_map_data") == [
       "KoreaExternalNavEnabled", "KoreaRouteCurveEnabled", "KoreaMapAutoDownload"]
 
@@ -608,7 +602,7 @@ class TestKoreaApiKeyRemote(OpenpilotTestCase):
 
 
 class TestKoreaCameraKindsRemote(OpenpilotTestCase):
-  @parameterized.expand(list(CAMERA_KIND_PARAMS.values()), names=["key"])
+  @parameterized.expand(sorted(set(CAMERA_KIND_PARAMS.values())), names=["key"])
   def test_kind_toggle_needs_only_the_korea_source(self, schema, key):
     """Not the longitudinal capability: a kind that is off also leaves the speed limit ahead
     sign, which a stock-ACC car shows too. Not offroad-only: it opens no port and touches no
@@ -643,11 +637,17 @@ class TestKoreaCameraKindsRemote(OpenpilotTestCase):
     assert _references_capability_field(item.get("enablement"), "has_icbm")
     assert _references_param_equals(item.get("enablement"), "MapDataSource", 1)
 
-  def test_the_rear_only_choice_is_a_toggle_gated_like_the_pass_hold(self, schema):
-    item = _find_item(schema, "KoreaCameraPassHoldRearOnly")
-    assert item is not None
-    assert item.get("widget") == "toggle"
-    assert item.get("enablement") == _find_item(schema, "KoreaCameraPassHold").get("enablement")
+
+class TestRemovedKoreaSettings(OpenpilotTestCase):
+  """KoreaCameraSpeedEnabled, KoreaCameraPassHold and KoreaSpeedBumpArchSpeed do these four's work since 2026-12-20."""
+
+  @parameterized.expand(["KoreaCameraSignalEnabled", "KoreaCameraZoneEnabled", "KoreaCameraPassHoldRearOnly",
+                         "KoreaSpeedBumpTrapezoidSpeed"], names=["key"])
+  def test_it_is_gone_from_the_registry_sunnylink_and_the_phone(self, schema, key):
+    """An unregistered key's file is deleted when the manager starts (Params::clearAll)."""
+    assert key.encode() not in Params().all_keys()
+    assert _find_item(schema, key) is None
+    assert key not in ALLOWED_TITLES
 
 
 class TestKoreaCameraExcludeRemote(OpenpilotTestCase):

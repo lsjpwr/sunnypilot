@@ -36,7 +36,7 @@ class TestPhoneRoute(unittest.TestCase):
 
   def piece(self, points=POINTS, **changes):
     payload = {'tok': TOKEN, 'session': 100, 'trip': 1, 'route_id': 1,
-                   'route': {'part': 0, 'parts': 1, 'count': len(points), 'points': points, 'layers': []}}
+                   'route': {'part': 0, 'parts': 1, 'count': len(points), 'points': points}}
     payload.update(changes)
     self.sock.sendto(json.dumps(payload).encode(), ('127.0.0.1', self.source.port))
 
@@ -44,7 +44,7 @@ class TestPhoneRoute(unittest.TestCase):
     self.assertNotIn('route_ack', self.control())
     self.piece()
     self.assertEqual(self.control()['route_ack'], [100, 1, 1])
-    self.assertEqual(self.route.latest(), ([(37.5, 127.), (37.501, 127.001)], []))
+    self.assertEqual(self.route.latest(), [(37.5, 127.), (37.501, 127.001)])
     self.assertEqual(self.source.latest().speed_limit_kph, 50)
 
   def test_fleet_stop_preserves_active_trip_safety_and_route_transfer(self):
@@ -58,7 +58,7 @@ class TestPhoneRoute(unittest.TestCase):
         self.assertEqual(reply['route_ack'], [100, status, 1])
         self.assertEqual(self.source.latest().destination, (37.6, 127.))
         self.assertEqual(self.source.latest().speed_limit_kph, 60)
-        self.assertEqual(self.route.latest()[0], [(37.5, 127.), (37.501, 127.001)])
+        self.assertEqual(self.route.latest(), [(37.5, 127.), (37.501, 127.001)])
 
   def test_no_trip_and_ended_trip_keep_safety_updates_alive(self):
     self.control(trip=0, route_id=0, destination_lat=0, destination_lon=0)
@@ -89,13 +89,13 @@ class TestPhoneRoute(unittest.TestCase):
           self.route.set_started(False)
         self.piece(trip=trip)
         self.assertNotIn('route_ack', self.control(trip=trip))
-        self.assertEqual(self.route.latest(), ([], []))
+        self.assertEqual(self.route.latest(), [])
 
   def test_loss_reverse_order_duplicates_and_different_routes_do_not_mix(self):
     self.control()
     points = [[127., 37.5 + i * .00001] for i in range(130)]
-    last = {'part': 1, 'parts': 2, 'count': 130, 'points': points[128:], 'layers': []}
-    first = {'part': 0, 'parts': 2, 'count': 130, 'points': points[:128], 'layers': [[0, 3]]}
+    last = {'part': 1, 'parts': 2, 'count': 130, 'points': points[128:]}
+    first = {'part': 0, 'parts': 2, 'count': 130, 'points': points[:128]}
     self.piece(route=last)
     self.piece(route=last)
     self.piece(route=first, route_id=2)
@@ -103,8 +103,7 @@ class TestPhoneRoute(unittest.TestCase):
     self.piece(route=first)
     self.assertEqual(self.control()['route_ack'], [100, 1, 1])
     good = self.route.latest()
-    self.assertEqual(len(good[0]), 130)
-    self.assertEqual(good[1], [good[0][:4]])
+    self.assertEqual(len(good), 130)
     self.control(route_id=2)
     self.piece(route=last, route_id=2)
     self.assertEqual(self.control(route_id=2)['route_ack'], [100, 1, 1])
@@ -120,7 +119,7 @@ class TestPhoneRoute(unittest.TestCase):
     self.control()
     self.piece(points=[[128., 36.], [128.1, 36.1]])
     self.control()
-    self.assertEqual(self.route.latest()[0], [(37.5, 127.), (37.501, 127.001)])
+    self.assertEqual(self.route.latest(), [(37.5, 127.), (37.501, 127.001)])
 
   def test_invalid_shapes_counts_and_points_preserve_the_applied_route(self):
     self.control()
@@ -128,11 +127,9 @@ class TestPhoneRoute(unittest.TestCase):
     self.control()
     good = self.route.latest()
     self.control(route_id=2)
-    valid = {'part': 0, 'parts': 1, 'count': 2, 'points': POINTS, 'layers': []}
+    valid = {'part': 0, 'parts': 1, 'count': 2, 'points': POINTS}
     bad = [None, [], {**valid, 'count': True}, {**valid, 'count': 5001}, {**valid, 'count': 1},
-           {**valid, 'parts': 5000}, {**valid, 'part': -1}, {**valid, 'part': True},
-           {**valid, 'layers': [[0, 2]]}, {**valid, 'layers': [[True, 1]]},
-           {**valid, 'layers': [[0, 1], [0, 1]]}]
+           {**valid, 'parts': 5000}, {**valid, 'part': -1}, {**valid, 'part': True}]
     for value in (True, '127', None, float('nan'), float('inf'), 133, 10 ** 400):
       piece = copy.deepcopy(valid)
       piece['points'][0][0] = value
@@ -145,6 +142,15 @@ class TestPhoneRoute(unittest.TestCase):
     self.piece(route_id=2)
     self.assertEqual(self.control(route_id=2)['route_ack'], [100, 1, 2])
 
+  def test_the_apps_layers_are_neither_read_nor_checked(self):
+    """The app sends the line's tunnel and overpass spans along; whatever they hold, the line is taken."""
+    for route_id, layers in enumerate(([], [[0, 1]], [[0, 99]], [[True, 1]], [[0, 1], [0, 1]], [[0, 1]] * 200, 'x', None), start=1):
+      with self.subTest(layers=layers):
+        self.control(route_id=route_id)
+        self.piece(route_id=route_id, route={'part': 0, 'parts': 1, 'count': 2, 'points': POINTS, 'layers': layers})
+        self.assertEqual(self.control(route_id=route_id)['route_ack'], [100, 1, route_id])
+        self.assertEqual(self.route.latest(), [(37.5, 127.), (37.501, 127.001)])
+
   def test_new_trip_and_session_ignore_previous_control_packets(self):
     self.control()
     self.piece()
@@ -152,13 +158,13 @@ class TestPhoneRoute(unittest.TestCase):
     self.assertNotIn('route_ack', self.control(trip=2))
     self.piece()
     self.control(trip=1)
-    self.assertEqual(self.route.latest(), ([], []))
+    self.assertEqual(self.route.latest(), [])
     self.piece(trip=2)
     self.assertEqual(self.control(trip=2)['route_ack'], [100, 2, 1])
     self.assertNotIn('route_ack', self.control(session=101, trip=1))
     self.control(session=100, trip=9)
     self.piece(session=100, trip=9)
-    self.assertEqual(self.route.latest(), ([], []))
+    self.assertEqual(self.route.latest(), [])
 
   def test_phone_disconnect_expires_items_but_keeps_the_completed_route(self):
     self.control()
@@ -173,10 +179,10 @@ class TestPhoneRoute(unittest.TestCase):
     self.control()
     points = [[127., 37.5 + i * .000001] for i in range(5000)]
     for part in reversed(range(40)):
-      self.piece(route={'part': part, 'parts': 40, 'count': 5000, 'points': points[part*128:(part+1)*128], 'layers': []})
+      self.piece(route={'part': part, 'parts': 40, 'count': 5000, 'points': points[part*128:(part+1)*128]})
       ack = self.control()
       self.assertEqual('route_ack' in ack, part == 0)
-    self.assertEqual(len(self.route.latest()[0]), 5000)
+    self.assertEqual(len(self.route.latest()), 5000)
 
   def test_every_answer_fits_and_oversized_input_does_not_kill_receiver(self):
     self.control()
@@ -219,12 +225,11 @@ def check_java_wire(lines):
         answer = sock.recv(8192)
         assert len(answer) <= len(data)
       assert json.loads(answer)['route_ack'] == [100, 1, 1]
-      points, spans = route.latest()
+      points = route.latest()
       assert len(points) == 5000 and points[0] == (37.5, 127.) and points[-1] == (37.504999, 127.)
-      assert spans == [points[1:5], points[130:134]]
   finally:
     source.stop()
-  print('Java -> UDP -> Python: 5000 points, longitude/latitude, layers and applied ACK passed')
+  print('Java -> UDP -> Python: 5000 points, longitude/latitude and applied ACK passed')
 
 
 if __name__ == '__main__':

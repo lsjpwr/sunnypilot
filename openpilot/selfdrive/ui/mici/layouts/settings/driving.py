@@ -61,10 +61,8 @@ class DrivingLayoutMici(NavScroller):
     korea_download_toggle = BigParamControl("auto-download map data", "KoreaMapAutoDownload")
 
     korea_camera_toggles = (
-      ("KoreaCameraSpeedEnabled", BigParamControl("speed cameras", "KoreaCameraSpeedEnabled")),
-      ("KoreaCameraSignalEnabled", BigParamControl("signal + speed cameras", "KoreaCameraSignalEnabled")),
+      ("KoreaCameraSpeedEnabled", BigParamControl("camera slowdown", "KoreaCameraSpeedEnabled")),
       ("KoreaCameraSectionEnabled", BigParamControl("section enforcement cameras", "KoreaCameraSectionEnabled")),
-      ("KoreaCameraZoneEnabled", BigParamControl("protected zone cameras", "KoreaCameraZoneEnabled")),
       ("KoreaCameraMobileExclude", BigParamControl("exclude mobile cameras", "KoreaCameraMobileExclude")),
     )
 

@@ -121,8 +121,8 @@ def current_has_facing(path: str) -> bool:
 
 def police_facing(cache_path: str, opener) -> dict[str, int]:
   """The 경기남부 police list's facings by number (police_cameras.fetch), cached. When the website fails,
-  the cache's, or none at all: every camera unknown, so korea_map_data holds past all of them, or with
-  KoreaCameraPassHoldRearOnly past none. Either way the refresh goes on."""
+  the cache's, or none at all: every camera unknown, so korea_map_data holds past only the ones the phone app calls
+  rear. Either way the refresh goes on."""
   try:
     facing = police_cameras.fetch(opener)
     police_cameras.save_cache(cache_path, facing)
@@ -223,8 +223,7 @@ class CameraRefresher:
       return True  # no database at all: fetch one
     # A database from before the kind column, or from before section ends got their own kind,
     # opens fine but cannot do what the toggles ask, so replace it on the next unmetered tick. One
-    # from before the facing column holds the car past every camera, front-facing ones included, or with
-    # KoreaCameraPassHoldRearOnly past none, rear-facing ones included.
+    # from before the facing column gives no camera a pass hold, rear-facing ones included.
     return age >= REFRESH_INTERVAL_S or not current_has_kind(self.cameras_path) or \
       not current_has_split_sections(self.cameras_path) or not current_has_facing(self.cameras_path)
 

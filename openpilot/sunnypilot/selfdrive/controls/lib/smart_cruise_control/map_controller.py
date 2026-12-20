@@ -122,9 +122,9 @@ class SmartCruiseControlMap:
     OSM: the native mapd binary streams curve target velocities, gated by
     SmartCruiseControlMap. Korea: korea_map_data writes the next speed bump, the next speed
     camera and the curves ahead, so any Korea toggle that feeds one of them enables this:
-    KoreaSpeedBumpEnabled, the four camera kind toggles, or KoreaExternalNavEnabled -- curve
-    targets need a fetched route, and KoreaExternalNavEnabled is what starts the route
-    thread. An empty MapTargetVelocities list still leaves the state machine a no-op, so
+    KoreaSpeedBumpEnabled, the two camera toggles, or KoreaExternalNavEnabled -- curve
+    targets need the phone app's route line, and KoreaExternalNavEnabled is what lets it
+    in. An empty MapTargetVelocities list still leaves the state machine a no-op, so
     enabling on a toggle whose feature has nothing ahead costs nothing. Neither source's
     toggles may enable the other source -- the danger is a snapshot that stops advancing
     after a source switch, and each writer is only trusted to keep its own param fresh.
@@ -133,7 +133,7 @@ class SmartCruiseControlMap:
     if source == MapSource.osm:
       return self.params.get_bool("SmartCruiseControlMap")
     if source == MapSource.korea:
-      keys = ("KoreaSpeedBumpEnabled", "KoreaExternalNavEnabled", *CAMERA_KIND_PARAMS.values())
+      keys = ("KoreaSpeedBumpEnabled", "KoreaExternalNavEnabled", *set(CAMERA_KIND_PARAMS.values()))
       return any(self.params.get_bool(key) for key in keys)
     return False
 

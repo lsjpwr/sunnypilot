@@ -571,7 +571,7 @@ class TestWriteRules(SourceTestCase):
 
   def test_a_new_drive_writes_the_same_destination_again(self):
     """The offroad transition cleared NavDestination. The car still guiding there means the
-    route thread should have it again."""
+    route source should have it again."""
     source = self.source([car(), car()])
     self.tick(source)
     self.tick(source, started=False, seconds=10.)

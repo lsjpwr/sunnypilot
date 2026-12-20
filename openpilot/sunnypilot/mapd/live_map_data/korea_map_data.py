@@ -20,9 +20,9 @@ confirmation prompt under 80 km/h and add the speed limit offset on top.
 While the phone app (TesPilot: the Kakao Navi SDK) is connected, its cameras and bumps stand in
 for the database's (update_from_phone). Each says where it stands, so all of the above -- the slowdown point, the
 pass hold, the exclusions, the recent list -- treats them alike. 구간단속 sections stay with the database. A phone
-camera also takes the place, zone and facing of the database camera it is the same as (phone_camera): the vendors'
-coordinates differ from the database's, and the phone knows no zone, and which way a camera faces only
-when its SDK calls it rear.
+camera also takes the place and facing of the database camera it is the same as (phone_camera): the vendors'
+coordinates differ from the database's, and the phone knows which way a camera faces only when its SDK
+calls it rear.
 """
 import datetime
 import json
@@ -38,10 +38,10 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot import get_sanitize_int_param
-from openpilot.sunnypilot.mapd.korea.db import (BUMP_ARCH, BUMP_MAX_DISTANCE_M, BUMP_TRAPEZOID, CAMERA_CORRIDOR_M,
+from openpilot.sunnypilot.mapd.korea.db import (BUMP_MAX_DISTANCE_M, CAMERA_CORRIDOR_M,
                                                  CAMERA_EXCLUDE_M, CAMERA_KIND_PARAMS, CAMERA_MAX_DISTANCE_M,
                                                  CAMERA_MOBILE, CAMERA_SECTION, CAMERA_SECTION_END, CAMERA_SIGNAL,
-                                                 CAMERA_SPEED, CAMERA_ZONE, FACING_BOTH, FACING_FRONT, FACING_REAR,
+                                                 CAMERA_SPEED, FACING_BOTH, FACING_FRONT, FACING_REAR,
                                                  FACING_UNKNOWN, PHONE_MATCH_M, ROUTE_CORRIDOR_M, SECTION_PASS_M, Bump,
                                                  Camera, KoreaMapDB, Link,
                                                  across_the_road, at_section_end, excluded, mtime_or_none)
@@ -58,18 +58,16 @@ KOREA_CAMERAS_PATH = os.path.join(KOREA_MAP_DIR, "korea_cameras.sqlite")
 KOREA_LINKS_PATH = os.path.join(KOREA_MAP_DIR, "korea_links.sqlite")
 KOREA_BUMPS_PATH = os.path.join(KOREA_MAP_DIR, "korea_bumps.sqlite")
 
-# km/h. Bounds, not defaults -- the defaults live in params_keys.h. The floor is
+# km/h. Bounds, not the default -- that lives in params_keys.h. The floor is
 # SmartCruiseControl's MIN_V (20 km/h): the controller clamps anything lower up to 20, so
 # the setting would silently do nothing.
-BUMP_ARCH_SPEED_RANGE = (20, 40)
-BUMP_TRAPEZOID_SPEED_RANGE = (20, 50)
+BUMP_SPEED_RANGE = (20, 40)
 
 # m, how far before a camera to be at its limit. Bounds, not the default -- that lives in
-# params_keys.h, like the bump speeds.
+# params_keys.h, like the bump speed's.
 CAMERA_MARGIN_RANGE = (0, 300)
-# m, how far past a camera not known to face the front (KoreaCameraPassHoldRearOnly: one known to photograph the
-# rear) to keep its limit: a 후면 camera photographs the rear plate after the car has passed. Bounds, like
-# CAMERA_MARGIN_RANGE.
+# m, how far past a camera known to photograph the rear to keep its limit: it photographs the rear plate after
+# the car has passed. Bounds, like CAMERA_MARGIN_RANGE.
 CAMERA_PASS_HOLD_RANGE = (0, 300)
 # m, how far before a camera to start slowing for it at CAMERA_SLOWDOWN_SPEED. SCC-Map scales the start with
 # the car's speed and caps it at CAMERA_MAX_DISTANCE_M, where cameras come into view; 0 leaves the start to the
@@ -82,6 +80,10 @@ CAMERA_SLOWDOWN_SPEED = 100 * CV.KPH_TO_MS
 # the road winds, but a car that has driven well past that has left the section.
 SECTION_TRAVEL_FACTOR = 1.5
 SECTION_TRAVEL_SLACK_M = 2000.
+
+# The kinds the database fallback keeps while the comma has no GPS of its own: a tunnel or an underpass, where the
+# 신호·과속 and 보호구역 cameras, and the bumps, are the ones on the road above. These can stand inside it.
+GPS_LOST_KINDS = frozenset({CAMERA_SPEED, CAMERA_SECTION, CAMERA_SECTION_END})
 
 FACING_NAMES = {FACING_FRONT: "front", FACING_REAR: "rear", FACING_BOTH: "both"}  # anything else is unknown
 REAR_FACINGS = (FACING_REAR, FACING_BOTH)  # known to photograph the rear plate
@@ -182,10 +184,9 @@ def phone_camera(item: PhoneItem, lat: float, lon: float, db: KoreaMapDB | None 
 
   A fixed camera takes the place of the nearest database camera of the same limit within PHONE_MATCH_M: the
   vendors' coordinates differ from the database's, and everything keyed on a place (the distance, the ramp, the
-  exclusions, the recent list) then agrees with the database's. Only then may it be a protected zone's (the phone
-  has no zones), and it faces the front, or the rear (양방향 too), only when every candidate does; the SDK's rear
-  always wins. Nothing near, no database or a failed lookup leave the phone's own place and values. A mobile spot is
-  no fixed camera: no match."""
+  exclusions, the recent list) then agrees with the database's. It faces the front, or the rear (양방향 too), only
+  when every candidate does; the SDK's rear always wins. Nothing near, no database or a failed lookup leave the
+  phone's own place and values. A mobile spot is no fixed camera: no match."""
   if item.kind == "cam":
     kind = CAMERA_MOBILE if item.mobile else CAMERA_SIGNAL if item.signal else CAMERA_SPEED
   elif item.kind in ("sec_start", "sec_end"):
@@ -202,8 +203,6 @@ def phone_camera(item: PhoneItem, lat: float, lon: float, db: KoreaMapDB | None 
       # Not the database's to be dropped for here: the same tick's database path owns that
       cloudlog.exception("korea_map: matching a phone camera to the database failed")
   clat, clon = (near[0].lat, near[0].lon) if near else (item.lat, item.lon)
-  if item.kind == "cam" and any(c.kind == CAMERA_ZONE for c in near):
-    kind = CAMERA_ZONE
   if item.rear or (near and all(c.facing in REAR_FACINGS for c in near)):
     facing = FACING_REAR
   elif near and all(c.facing == FACING_FRONT for c in near):
@@ -245,7 +244,6 @@ class KoreaMapData(BaseMapData):
     # Another writer can replace it at the same coordinates with new place metadata.
     self._last_written_destination: dict | None = None
     self.route: list[tuple[float, float]] = []
-    self.grade_separated: list[list[tuple[float, float]]] = []  # the route's tunnels, overpasses, underpasses
     self.curve_points: list[tuple[float, float, float]] = []
     self.link: Link | None = None
     self.camera: Camera | None = None
@@ -263,13 +261,12 @@ class KoreaMapData(BaseMapData):
     # SmartCruiseControlMap reads its input from /dev/shm, not from the message bus.
     self.mem_params = Params("/dev/shm/params") if platform.system() != "Darwin" else self.params
     self.bump_enabled = False
-    self.bump_targets: dict[int, float] = {}
+    self.bump_target = 0.  # m/s
     # read_camera_params overwrites these on the first tick, before anything reads them
     self.camera_kinds: frozenset[int] = frozenset(CAMERA_KIND_PARAMS)
     self.camera_margin = 0
     self.camera_slowdown_m = 0
     self.camera_pass_hold = 0
-    self.camera_pass_hold_rear_only = False
     self.camera_exclude: tuple[tuple[float, float], ...] = ()
     self._camera_exclude_raw: str | None = None  # parsed and logged only when it changes
     # kept across restarts: the driver may exclude one only after the next boot
@@ -433,20 +430,20 @@ class KoreaMapData(BaseMapData):
     self.slowdown_camera = None
     self.bump = None
 
-    self.carry_along_route(location, self.route_source.latest()[0] if self.route_source is not None else [], time.monotonic())
+    self.carry_along_route(location, self.route_source.latest() if self.route_source is not None else [], time.monotonic())
 
-    # Kept apart from open_db() below on purpose: the route thread must keep tracking our
+    # Kept apart from open_db() below on purpose: the route source must keep tracking our
     # position, and self.route must stay current, even while the camera/link database is
     # still being copied down or has just been dropped after a corrupt read -- neither is a
     # reason to feed the lookups (and next_camera/next_bump, gated on self.db below) a route
     # that stopped following the driver.
     if self.route_source is not None and self.localizer_valid:
       self.route_source.set_position(self.last_position.latitude, self.last_position.longitude)
-    self.route, self.grade_separated = self.route_source.latest() if self.route_source is not None else ([], [])
+    self.route = self.route_source.latest() if self.route_source is not None else []
     # Keep the stored line, but never let an old road filter the road we are now driving.
     if self.last_position is not None and distance_to_route(self.route, self.last_position.latitude,
                                                           self.last_position.longitude) > ROUTE_CORRIDOR_M:
-      self.route, self.grade_separated = [], []
+      self.route = []
 
     self.open_db()
     if self.last_position is None:
@@ -465,8 +462,10 @@ class KoreaMapData(BaseMapData):
       try:
         self.link = self.db.current_link(lat, lon, self.last_bearing, route=self.route)
         if phone is None:
-          self.camera = self.db.next_camera(lat, lon, self.last_bearing, route=self.route, kinds=self.camera_kinds,
-                                            exclude=self.camera_exclude, grade_separated=self.grade_separated)
+          # gpsOK, not hasFix: the fuser still has a fix while it dead-reckons the first km without GPS
+          kinds = self.camera_kinds if location.gpsOK else self.camera_kinds & GPS_LOST_KINDS
+          self.camera = self.db.next_camera(lat, lon, self.last_bearing, route=self.route, kinds=kinds,
+                                            exclude=self.camera_exclude)
           # The sign keeps the wide cone, but only a camera on our road may brake the car. While
           # the car is on the route, next_camera has already held the sign's camera to
           # ROUTE_CORRIDOR_M of the polyline, which bends with the road -- the heading line would
@@ -477,10 +476,11 @@ class KoreaMapData(BaseMapData):
             self.slowdown_camera = self.camera
           else:
             self.slowdown_camera = self.db.next_camera(lat, lon, self.last_bearing, route=self.route,
-                                                       kinds=self.camera_kinds, corridor_m=CAMERA_CORRIDOR_M,
-                                                       exclude=self.camera_exclude, grade_separated=self.grade_separated)
+                                                       kinds=kinds, corridor_m=CAMERA_CORRIDOR_M,
+                                                       exclude=self.camera_exclude)
           self.note_passed_camera()
-          self.bump = self.db.next_bump(lat, lon, self.last_bearing, route=self.route)
+          if location.gpsOK:
+            self.bump = self.db.next_bump(lat, lon, self.last_bearing, route=self.route)
         # 구간단속 sections come from the database on both paths: it knows where a section's end camera stands, and
         # neither SDK does (TMAP put one 313 m off the road on a highway replay; Kakao gives no place at all)
         self.update_section(lat, lon)
@@ -568,8 +568,7 @@ class KoreaMapData(BaseMapData):
                                                  and not excluded(item.lat, item.lon, self.camera_exclude)
                                                  and not excluded(c.lat, c.lon, self.camera_exclude)), None)
       self.note_passed_camera()
-      # the SDKs do not say which shape a bump is: the harsher one's speed
-      bumps = (Bump(lat=i.lat, lon=i.lon, kind=BUMP_ARCH, distance_m=haversine(lat, lon, i.lat, i.lon))
+      bumps = (Bump(lat=i.lat, lon=i.lon, distance_m=haversine(lat, lon, i.lat, i.lon))
                for i in items if i.kind == "bump")
       self.bump = next((b for b in bumps if b.distance_m <= BUMP_MAX_DISTANCE_M), None)
     except Exception:
@@ -578,8 +577,7 @@ class KoreaMapData(BaseMapData):
 
   def note_passed_camera(self) -> None:
     """Put the slowdown camera the car has just passed at the front of KoreaCameraRecent, and hold its limit
-    a while (pass_hold_point) unless it faces the front, or with camera_pass_hold_rear_only, only if it is known
-    to photograph the rear.
+    a while (pass_hold_point) if it is known to photograph the rear.
 
     Passed: it left the slot from within SECTION_PASS_M, and not to a nearer camera, which only stands
     in front of it, nor while it still holds the slot -- stopped beside a camera, GPS noise moves its
@@ -590,8 +588,7 @@ class KoreaMapData(BaseMapData):
       return
     if cur is not None and ((cur.lat, cur.lon) == (prev.lat, prev.lon) or cur.distance_m <= prev.distance_m):
       return
-    wanted = prev.facing in REAR_FACINGS if self.camera_pass_hold_rear_only else prev.facing != FACING_FRONT
-    hold = wanted and self.camera_pass_hold > 0
+    hold = prev.facing in REAR_FACINGS and self.camera_pass_hold > 0
     if hold:
       self._pass_hold = prev
     # before its old entry goes, so an id is never given twice and a stale pick finds nothing
@@ -681,11 +678,8 @@ class KoreaMapData(BaseMapData):
     """Read at the 1 Hz tick rate rather than on a frame counter: this process ticks once
     a second, so a counter would only add state to save nothing."""
     self.bump_enabled = self.params.get_bool("KoreaSpeedBumpEnabled")
-    arch = get_sanitize_int_param("KoreaSpeedBumpArchSpeed", *BUMP_ARCH_SPEED_RANGE, self.params)
-    trapezoid = get_sanitize_int_param("KoreaSpeedBumpTrapezoidSpeed", *BUMP_TRAPEZOID_SPEED_RANGE, self.params)
-    # BUMP_VIRTUAL is deliberately absent: next_bump never returns one, and a missing key
-    # here means publish_targets would fall through to "no target" if one ever arrived.
-    self.bump_targets = {BUMP_ARCH: arch * CV.KPH_TO_MS, BUMP_TRAPEZOID: trapezoid * CV.KPH_TO_MS}
+    # every bump's, not only the arch ones its name says: the phone app does not tell the shapes apart
+    self.bump_target = get_sanitize_int_param("KoreaSpeedBumpArchSpeed", *BUMP_SPEED_RANGE, self.params) * CV.KPH_TO_MS
 
   def read_camera_params(self) -> None:
     """Same 1 Hz as read_bump_params, for the same reason."""
@@ -697,7 +691,6 @@ class KoreaMapData(BaseMapData):
     self.camera_margin = get_sanitize_int_param("KoreaCameraMargin", *CAMERA_MARGIN_RANGE, self.params)
     self.camera_slowdown_m = get_sanitize_int_param("KoreaCameraSlowdownDistance", *CAMERA_SLOWDOWN_RANGE, self.params)
     self.camera_pass_hold = get_sanitize_int_param("KoreaCameraPassHold", *CAMERA_PASS_HOLD_RANGE, self.params)
-    self.camera_pass_hold_rear_only = self.params.get_bool("KoreaCameraPassHoldRearOnly")
     pressed = self.apply_exclude_buttons()
     raw = self.params.get("KoreaCameraExclude") or ""
     if raw != self._camera_exclude_raw:
@@ -799,8 +792,7 @@ class KoreaMapData(BaseMapData):
   def pass_hold_point(self) -> tuple[float, float, float] | None:
     """The camera just passed as an SCC-Map target at the car, as camera_point is inside its margin: its limit
     until the car is camera_pass_hold metres from the pole as the crow flies. A 후면 camera measures past the
-    pole, where next_camera has already let it go; a camera off the police list may be one, and is held too unless
-    camera_pass_hold_rear_only."""
+    pole, where next_camera has already let it go."""
     hold, car = self._pass_hold, self.last_position
     if hold is None or car is None:
       return None
@@ -832,9 +824,7 @@ class KoreaMapData(BaseMapData):
     points: list[tuple[float, float, float, dict]] = []
     if self.localizer_valid and self.last_position is not None:
       if self.bump_enabled and self.bump is not None:
-        target = self.bump_targets.get(self.bump.kind, 0.)
-        if target > 0.:
-          points.append((self.bump.lat, self.bump.lon, target, {}))
+        points.append((self.bump.lat, self.bump.lon, self.bump_target, {}))
       camera = self.camera_point()
       if camera is not None:
         points.append((*camera, {"start_s": self.camera_slowdown_m / CAMERA_SLOWDOWN_SPEED,

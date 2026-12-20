@@ -116,7 +116,7 @@ python -m openpilot.sunnypilot.mapd.korea.deploy \
 
 ## 3. 방지턱 DB — 선택 사항, 수동
 
-카메라·링크와 같은 파이프라인(`build_db.py` → `deploy.py`)을 타지만, 셋 중 유일하게 없어도 그만인 파일이다. 기기에 `korea_bumps.sqlite`가 없어도 카메라 갱신과 속도제한은 그대로 동작하고, 방지턱 감속만 아무 일도 하지 않는다.
+카메라·링크와 같은 파이프라인(`build_db.py` → `deploy.py`)을 타지만, 셋 중 유일하게 없어도 그만인 파일이다. 기기에 `korea_bumps.sqlite`가 없어도 카메라 갱신과 속도제한은 그대로 동작하고, 폰 앱이 연결돼 있지 않은 동안 방지턱 감속만 하지 않는다.
 
 ### 3-1. 원본 받기
 
@@ -224,7 +224,7 @@ git push
 
 ### 3-5. 설정
 
-크루즈 → 속도 제한 → **Speed Bump Slowdown** (원격 sunnylink에도 같은 항목이 있다). 목표 속도는 원호형 기본 25 km/h, 사다리꼴형 기본 35 km/h. 하한 20 km/h는 `SmartCruiseControl.MIN_V` 때문이다.
+크루즈 → 속도 제한 → **Speed Bump Slowdown** (원격 sunnylink에도 같은 항목이 있다). 목표 속도(**Bump Target Speed**)는 방지턱 모양과 관계없이 하나이고 기본 25 km/h다. 폰 앱이 연결돼 있으면 방지턱은 폰에서 오고, 이 DB는 그렇지 않을 때 쓴다. 하한 20 km/h는 `SmartCruiseControl.MIN_V` 때문이다.
 
 가상방지턱(노면표시)은 DB에 저장되지만 조회에서 제외된다 — 물리 충격이 없는 노면 표시라 감속할 이유가 없다.
 

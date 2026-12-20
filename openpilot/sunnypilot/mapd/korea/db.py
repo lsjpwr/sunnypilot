@@ -44,9 +44,9 @@ TIE_DISTANCE_M = 0.1
 LINK_SWITCH_MARGIN_M = 10.
 
 # 과속방지턱형태구분, as build_db.classify_kind maps it. Defined here rather than in
-# build_db because the dependency has to run builder -> runtime: db.py and
-# korea_map_data.py read these at runtime, and importing build_db to get them would drag
-# PC-only build tooling onto the device.
+# build_db because the dependency has to run builder -> runtime: next_bump reads
+# BUMP_VIRTUAL at runtime, and importing build_db to get it would drag PC-only build
+# tooling onto the device.
 BUMP_ARCH = 0       # 원호형 -- a rounded hump, the harshest of the three
 BUMP_TRAPEZOID = 1  # 사다리꼴형 -- flat-topped, gentler at the same speed
 BUMP_VIRTUAL = 2    # 가상방지턱 -- road markings only, no physical rise
@@ -63,20 +63,20 @@ CAMERA_SECTION_END = 4  # the end camera of a 구간단속 section
 # CAMERA_KIND_PARAMS, whose toggles each turn a kind ON -- KoreaCameraMobileExclude turns this one off.
 CAMERA_MOBILE = 5
 
-# The toggle behind each kind, all on by default (params_keys.h). korea_map_data drops the
-# kinds that are off; map_controller keeps SCC-Map on while any of them is on.
+# The toggle behind each kind, both on by default (params_keys.h). One for all but 구간단속: the phone
+# app does not tell a zone camera from the others. korea_map_data drops the kinds that are off;
+# map_controller keeps SCC-Map on while either toggle is on.
 CAMERA_KIND_PARAMS = {
   CAMERA_SPEED: "KoreaCameraSpeedEnabled",
-  CAMERA_SIGNAL: "KoreaCameraSignalEnabled",
+  CAMERA_SIGNAL: "KoreaCameraSpeedEnabled",
   CAMERA_SECTION: "KoreaCameraSectionEnabled",
-  CAMERA_ZONE: "KoreaCameraZoneEnabled",
+  CAMERA_ZONE: "KoreaCameraSpeedEnabled",
   CAMERA_SECTION_END: "KoreaCameraSectionEnabled",
 }
 
 # Which way a camera faces, from the 경기남부 police list (police_cameras): the public standard data says
 # nothing about it. A 후면 camera photographs the rear plate after the car has passed, so korea_map_data
-# holds the limit past every camera not known to face the front, or with KoreaCameraPassHoldRearOnly only past one
-# known to photograph the rear. Here for the same reason as CAMERA_*.
+# holds the limit past one known to photograph the rear. Here for the same reason as CAMERA_*.
 FACING_UNKNOWN = 0
 FACING_FRONT = 1
 FACING_REAR = 2   # 후면
@@ -94,12 +94,6 @@ CAMERA_AHEAD_TOLERANCE = 60.
 # camera at the same junction must not vanish with it, and the points are copied from the same
 # dataset the database is built from.
 CAMERA_EXCLUDE_M = 10.
-
-# 신호·과속 and 보호구역 cameras stand only at street level: a tunnel, an overpass or an underpass has
-# no signal and no school. One that a route passes on such a span watches the road on the other level
-# -- on 2026-10-11 two 30 cameras on the road under an overpass held the car on it to 30 for 50 s.
-# 과속 and 구간단속 cameras stay: they can stand on the structure itself.
-STREET_LEVEL_KINDS = frozenset({CAMERA_SIGNAL, CAMERA_ZONE})
 
 # How far off the heading line a camera may sit and still be a slowdown target. The speed
 # limit ahead sign keeps the plain cone above -- showing a camera on a side street costs
@@ -199,13 +193,12 @@ class Bump:
   Carries the coordinate, not just the distance: SmartCruiseControlMap consumes a
   (latitude, longitude, velocity) point and measures the distance itself.
 
-  kind is 과속방지턱형태구분 as build_db.classify_kind mapped it -- 0 arch, 1 trapezoid,
-  2 virtual. Virtual bumps are stored but never returned by next_bump; they are paint on
-  the road, so there is nothing to slow down for.
+  No shape (the database's kind): every bump is taken at one speed. Virtual bumps are stored
+  but never returned by next_bump; they are paint on the road, so there is nothing to slow
+  down for.
   """
   lat: float
   lon: float
-  kind: int
   distance_m: float
 
 
@@ -306,15 +299,6 @@ def across_the_road(camera: Camera, lat: float, lon: float, heading_deg: float) 
 def excluded(lat: float, lon: float, exclude: Collection[tuple[float, float]]) -> bool:
   """Is a camera here on KoreaCameraExclude, within CAMERA_EXCLUDE_M of one of its points?"""
   return any(haversine(lat, lon, elat, elon) <= CAMERA_EXCLUDE_M for elat, elon in exclude)
-
-
-def on_grade_separated(route: list[tuple[float, float]] | None, grade_separated: Collection[list[tuple[float, float]]],
-                       lat: float, lon: float) -> bool:
-  """Is the route's nearest point to (lat, lon) on one of its tunnel, overpass or underpass spans?
-  The spans are cut from the route's own points (RouteSource.latest: the phone's own spans), so a tie is the same segment."""
-  if not route or not grade_separated:
-    return False
-  return min(distance_to_route(span, lat, lon) for span in grade_separated) <= distance_to_route(route, lat, lon)
 
 
 class KoreaMapDB:
@@ -525,8 +509,7 @@ class KoreaMapDB:
                   route: list[tuple[float, float]] | None = None,
                   kinds: Collection[int] | None = None,
                   corridor_m: float | None = None,
-                  exclude: Collection[tuple[float, float]] = (),
-                  grade_separated: Collection[list[tuple[float, float]]] = ()) -> Camera | None:
+                  exclude: Collection[tuple[float, float]] = ()) -> Camera | None:
     """Nearest speed camera ahead of us, or None. Needs a heading to know what 'ahead' means.
 
     With a route, 'ahead' stops being a bearing cone and becomes the road we will actually
@@ -546,10 +529,6 @@ class KoreaMapDB:
     exclude holds (lat, lon) points of cameras the driver has found not to enforce
     (KoreaCameraExclude). A camera within CAMERA_EXCLUDE_M of one is skipped before it can
     become the best, so like a kind that is off it never hides the camera behind it.
-
-    grade_separated holds the route's tunnel, overpass and underpass spans (RouteSource.latest).
-    A STREET_LEVEL_KINDS camera whose nearest route point lies on one is skipped the same way:
-    the route passes it on another level.
     """
     if heading_deg is None:
       return None
@@ -576,15 +555,13 @@ class KoreaMapDB:
         continue
       if not _on_path(lat, lon, clat, clon, heading_deg, route, CAMERA_AHEAD_TOLERANCE, corridor_m=corridor_m):
         continue
-      if kind in STREET_LEVEL_KINDS and on_grade_separated(route, grade_separated, clat, clon):
-        continue
       best = Camera(lat=clat, lon=clon, limit_kph=limit_kph, distance_m=distance, section_m=section_m, kind=kind, facing=facing)
 
     return best
 
   def cameras_near(self, lat: float, lon: float, limit_kph: int, radius_m: float) -> list[Camera]:
-    """Every camera within radius_m of (lat, lon) with this limit, nearest first. Any kind: the caller
-    reads the kind and facing off them. distance_m is from (lat, lon)."""
+    """Every camera within radius_m of (lat, lon) with this limit, nearest first. Any kind: the phone app and
+    the database may call one camera different kinds. distance_m is from (lat, lon)."""
     kind_column = "c.kind" if self._cam_has_kind else "NULL"
     facing_column = "c.facing" if self._cam_has_facing else str(FACING_UNKNOWN)
     dlat, dlon = radius_m / M_PER_DEG_LAT, radius_m / M_PER_DEG_LON_MIN  # the box only; haversine decides
@@ -619,7 +596,7 @@ class KoreaMapDB:
       if not _on_path(lat, lon, blat, blon, heading_deg, route, BUMP_AHEAD_TOLERANCE,
                       corridor_m=BUMP_CORRIDOR_M):
         continue
-      best = Bump(lat=blat, lon=blon, kind=kind, distance_m=distance)
+      best = Bump(lat=blat, lon=blon, distance_m=distance)
 
     return best
 
