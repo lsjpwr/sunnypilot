@@ -337,6 +337,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PhoneBridgePairCode", {CLEAR_ON_MANAGER_START | DONT_LOG, JSON}},
     {"PhoneBridgeToken", {PERSISTENT | DONT_LOG, STRING, ""}},
 
+    // sunnypilot/system/cellular_limit.py
+    {"CellularDataLimit", {PERSISTENT | BACKUP, FLOAT, "0.0"}},     // GB a month on the SIM, 0: no limit
+    {"CellularDataResetDay", {PERSISTENT | BACKUP, INT, "1"}},      // day of the month, Korean time
+    {"CellularDataUsage", {PERSISTENT, JSON}},                      // the running count
+    {"CellularDataUsageEdit", {PERSISTENT, FLOAT}},                 // GB typed on the network page, taken and removed once counted in
+    {"Offroad_CellularData", {CLEAR_ON_MANAGER_START, JSON}},
+
     // Speed Limit
     {"SpeedLimitMode", {PERSISTENT | BACKUP, INT, "1"}},
     {"SpeedLimitOffsetType", {PERSISTENT | BACKUP, INT, "0"}},

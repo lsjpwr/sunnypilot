@@ -24,6 +24,7 @@ from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PROD
 from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.system.cellular_limit import CellularLimit
 from openpilot.sunnypilot.system.statsd import statlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
@@ -159,6 +160,7 @@ def hw_state_thread(end_event, hw_queue):
   count = 0
   prev_hw_state = None
   prev_usb_topology = set()
+  cellular_limit: CellularLimit | None = None
 
   while not end_event.is_set():
     usb_topology = get_usb_topology()
@@ -167,6 +169,14 @@ def hw_state_thread(end_event, hw_queue):
     # these are expensive calls. update every 10s or when USB devices change
     if (count % int(10. / DT_HW)) == 0 or usb_changed:
       prev_usb_topology = usb_topology
+
+      if COMMA_HARDWARE:
+        try:
+          cellular_limit = cellular_limit or CellularLimit()
+          cellular_limit.update(HARDWARE.get_modem_state())
+        except Exception:
+          cloudlog.exception("Error applying the cellular data limit")
+
       try:
         network_type = HARDWARE.get_network_type()
         modem_temps = HARDWARE.get_modem_temperatures()
@@ -196,6 +206,9 @@ def hw_state_thread(end_event, hw_queue):
 
     count += 1
     time.sleep(DT_HW)
+
+  if cellular_limit is not None:
+    cellular_limit.save()
 
 
 def hardware_thread(end_event, hw_queue) -> None:

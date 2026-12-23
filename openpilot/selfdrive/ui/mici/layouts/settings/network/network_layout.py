@@ -1,4 +1,5 @@
 from openpilot.selfdrive.ui.mici.layouts.settings.network import EsimNetworkButton, WifiNetworkButton
+from openpilot.selfdrive.ui.mici.layouts.settings.network.data_limit import data_limit_buttons
 from openpilot.selfdrive.ui.mici.layouts.settings.network.esim_ui import EsimUI
 from openpilot.selfdrive.ui.mici.layouts.settings.network.wifi_ui import WifiUIMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiToggle, BigParamControl, BigToggle
@@ -102,6 +103,7 @@ class NetworkLayoutMici(NavScroller):
       self._apn_btn,
       self._cellular_metered_btn,
       # */
+      *data_limit_buttons(),
     ])
 
   def _update_state(self):
