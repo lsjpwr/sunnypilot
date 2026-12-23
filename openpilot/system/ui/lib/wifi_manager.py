@@ -37,6 +37,7 @@ else:
 
 TETHERING_IP_ADDRESS = "192.168.43.1"
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
+AUTO_TETHERING_ON = {'autoconnect': ('b', True), 'autoconnect-priority': ('i', 1)}  # the saved networks have priority 0
 SIGNAL_QUEUE_SIZE = 10
 SCAN_PERIOD_SECONDS = 5
 
@@ -182,6 +183,7 @@ class WifiManager:
     self._ipv4_address: str = ""
     self._current_network_metered: MeteredType = MeteredType.UNKNOWN
     self._tethering_password: str = ""
+    self._auto_tethering = False
     self._ipv4_forward = False
 
     self._last_network_scan: float = 0.0
@@ -225,6 +227,7 @@ class WifiManager:
 
       self._init_wifi_state()
 
+      self._auto_tethering = self._get_auto_tethering()
       self._tethering_password = self._get_tethering_password()
       cloudlog.debug("WifiManager initialized")
 
@@ -317,6 +320,10 @@ class WifiManager:
   @property
   def tethering_password(self) -> str:
     return self._tethering_password
+
+  @property
+  def auto_tethering(self) -> bool:
+    return self._auto_tethering
 
   def _set_connecting(self, ssid: str | None):
     # Called by user action, or sequentially from state change handler
@@ -762,7 +769,9 @@ class WifiManager:
   def is_connection_saved(self, ssid: str) -> bool:
     return ssid in self._connections
 
-  def set_tethering_password(self, password: str):
+  def set_tethering_password(self, password: str, auto_tethering: bool = False):
+    """auto_tethering turns that on in the same update. Sent on its own, it would change the profile while the
+    activation below still reads it, and NetworkManager then drops the hotspot."""
     def worker():
       conn_path = self._connections.get(self._tethering_ssid, None)
       if conn_path is None:
@@ -775,6 +784,8 @@ class WifiManager:
         return
 
       settings['802-11-wireless-security']['psk'] = ('s', password)
+      if auto_tethering:
+        settings['connection'].update(AUTO_TETHERING_ON)
 
       conn_addr = DBusAddress(conn_path, bus_name=NM, interface=NM_CONNECTION_IFACE)
       reply = self._router_main.send_and_get_reply(new_method_call(conn_addr, 'Update', 'a{sa{sv}}', (settings,)))
@@ -783,6 +794,7 @@ class WifiManager:
         return
 
       self._tethering_password = password
+      self._auto_tethering |= auto_tethering
       if self.is_tethering_active():
         self.activate_connection(self._tethering_ssid, block=True)
 
@@ -808,6 +820,36 @@ class WifiManager:
       return ''
 
     return str(secrets['802-11-wireless-security'].get('psk', ('s', ''))[1])
+
+  def _get_tethering_settings(self) -> dict:
+    conn_path = self._connections.get(self._tethering_ssid, None)
+    if conn_path is None:
+      cloudlog.warning('No tethering connection found')
+      return {}
+    return self._get_connection_settings(conn_path)
+
+  def _get_auto_tethering(self) -> bool:
+    settings = self._get_tethering_settings()
+    # NetworkManager leaves out what is at its default, and autoconnect defaults to on
+    return len(settings) > 0 and settings['connection'].get('autoconnect', ('b', True))[1]
+
+  def set_auto_tethering(self, enabled: bool):
+    """Have NetworkManager start the hotspot by itself, at boot and whenever Wi-Fi is lost."""
+    self._auto_tethering = enabled
+
+    def worker():
+      settings = self._get_tethering_settings()
+      if len(settings) > 0:
+        settings['connection'].update(AUTO_TETHERING_ON if enabled else {'autoconnect': ('b', False)})
+
+        conn_addr = DBusAddress(self._connections[self._tethering_ssid], bus_name=NM, interface=NM_CONNECTION_IFACE)
+        reply = self._router_main.send_and_get_reply(new_method_call(conn_addr, 'Update', 'a{sa{sv}}', (settings,)))
+        if reply.header.message_type == MessageType.error:
+          cloudlog.warning(f'Failed to update auto tethering: {reply}')
+
+      self._auto_tethering = self._get_auto_tethering()
+
+    self._requests.put(worker)
 
   def set_ipv4_forward(self, enabled: bool):
     self._ipv4_forward = enabled

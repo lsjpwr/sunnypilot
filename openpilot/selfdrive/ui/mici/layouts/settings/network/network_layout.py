@@ -7,7 +7,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigInputDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.cellular_manager import CellularManager
-from openpilot.system.ui.lib.wifi_manager import WifiManager, Network, MeteredType
+from openpilot.system.ui.lib.wifi_manager import DEFAULT_TETHERING_PASSWORD, WifiManager, Network, MeteredType
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 
@@ -33,22 +33,42 @@ class NetworkLayoutMici(NavScroller):
     self._tethering_toggle_btn = BigToggle("enable tethering", "", toggle_callback=tethering_toggle_callback,
                                            description="Share the device's internet connection through a Wi-Fi hotspot.")
 
-    def tethering_password_callback(password: str):
+    def tethering_password_callback(password: str, auto_tethering: bool = False):
       if password:
         self._tethering_toggle_btn.set_enabled(False)
         self._tethering_password_btn.set_enabled(False)
-        self._wifi_manager.set_tethering_password(password)
+        self._wifi_manager.set_tethering_password(password, auto_tethering)
 
     def tethering_password_clicked():
       tethering_password = self._wifi_manager.tethering_password
-      # WPA2 passphrases are 8 to 63 characters, NetworkManager rejects anything else
+      # WPA2 passphrases are 8 to 63 characters, NetworkManager rejects anything else. Auto tethering keeps the public one out
       dlg = BigInputDialog("enter password...", tethering_password, minimum_length=8,
-                           confirm_callback=tethering_password_callback, text_validator=lambda text: len(text) <= 63)
+                           confirm_callback=tethering_password_callback, text_validator=lambda text: len(text) <= 63 and
+                           not (text == DEFAULT_TETHERING_PASSWORD and self._wifi_manager.auto_tethering))
       gui_app.push_widget(dlg)
 
     txt_tethering = gui_app.texture("icons_mici/settings/network/tethering.png", 64, 54)
     self._tethering_password_btn = BigButton("tethering password", "", txt_tethering)
     self._tethering_password_btn.set_click_callback(tethering_password_clicked)
+
+    # ******** Auto tethering ********
+    def auto_tethering_callback(checked: bool):
+      if not checked or self._wifi_manager.tethering_password != DEFAULT_TETHERING_PASSWORD:
+        self._wifi_manager.set_auto_tethering(checked)
+        return
+
+      # the default password is public, and from now on the hotspot is up without anyone asking for it
+      gui_app.push_widget(BigInputDialog("set a new password...", minimum_length=8,
+                                         confirm_callback=lambda password: tethering_password_callback(password, auto_tethering=True),
+                                         text_validator=lambda text: len(text) <= 63 and text != DEFAULT_TETHERING_PASSWORD))
+
+    self._auto_tethering_btn = BigToggle("auto tethering", "", toggle_callback=auto_tethering_callback,
+                                         description="Turn the hotspot on by itself when the device starts or loses Wi-Fi. " +
+                                                     "Turning tethering off by hand lasts until the next start.")
+    # The password is empty until the hotspot's profile has been read. A change to the profile while the hotspot starts
+    # makes NetworkManager drop it.
+    self._auto_tethering_btn.set_enabled(lambda: bool(self._wifi_manager.tethering_password) and
+                                         self._wifi_manager.connecting_to_ssid is None)
 
     # ******** Network Metered ********
     def network_metered_callback(value: str):
@@ -97,6 +117,7 @@ class NetworkLayoutMici(NavScroller):
       self._esim_button,
       self._network_metered_btn,
       self._tethering_toggle_btn,
+      self._auto_tethering_btn,
       self._tethering_password_btn,
       # /* Advanced settings
       self._roaming_btn,
@@ -114,6 +135,9 @@ class NetworkLayoutMici(NavScroller):
     self._roaming_btn.set_visible(show_cell_settings)
     self._apn_btn.set_visible(show_cell_settings)
     self._cellular_metered_btn.set_visible(show_cell_settings)
+    # full prime's data is not for sharing, and a hotspot NetworkManager starts would share it. One left on can be turned off
+    self._auto_tethering_btn.set_visible(show_cell_settings or self._wifi_manager.auto_tethering)
+    self._auto_tethering_btn.set_checked(self._wifi_manager.auto_tethering)
 
   def show_event(self):
     super().show_event()
