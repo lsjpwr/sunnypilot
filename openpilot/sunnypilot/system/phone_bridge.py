@@ -6,7 +6,8 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
 phone_bridge: the HTTP side of the phone app (TesPilot). The app reads what the mici HUD
-shows; only a phone that was paired with the code on the comma's screen can.
+shows, and the traffic light the car reports; only a phone that was paired with the code on
+the comma's screen can.
 
 Runs while PhoneBridgeEnabled is on, driving or parked. It reads messages and params and publishes
 nothing, so the control path never depends on it, and selfdrived ignores it being dead.
@@ -23,6 +24,7 @@ import fcntl
 import hmac
 import ipaddress
 import json
+import math
 import platform
 import secrets
 import socket
@@ -56,7 +58,7 @@ LANE_CHANGE_DESIRE = {"left": "laneChangeLeft", "right": "laneChangeRight"}
 SIOCGIFADDR = 0x8915
 SIOCGIFNETMASK = 0x891b
 
-SERVICES = ["carState", "controlsState", "deviceState", "longitudinalPlan", "longitudinalPlanSP", "modelV2", "radarState", "selfdriveState",
+SERVICES = ["carState", "carStateSP", "controlsState", "deviceState", "longitudinalPlan", "longitudinalPlanSP", "modelV2", "radarState", "selfdriveState",
             "selfdriveStateSP"]
 
 
@@ -113,14 +115,15 @@ class PhoneBridge:
     return hmac.compare_digest(header.removeprefix("Bearer ").encode(), token.encode())
 
   def hud(self) -> dict:
-    """What the mici HUD shows, in km/h whatever the comma displays. A field whose message has gone stale is null."""
+    """What the mici HUD shows, in km/h whatever the comma displays, and the traffic light the car reports, which the HUD
+    does not show. A field whose message has gone stale is null."""
     alive = self.sm.alive
     started = self.sm["deviceState"].started if alive["deviceState"] else None
     auto_sla = alive["longitudinalPlanSP"] and self.params.get_bool("TeslaAutoSpeedLimitAssist") and self._is_tesla()
     max_kph, max_green = self._max_speed(auto_sla)
     return {"v": 1, "started": started, "engaged": self._engaged(started), "max_kph": max_kph, "max_green": max_green,
             "speed_kph": self._speed_kph(), "section": self._section(auto_sla), "lead": self._lead(), "desire": self._desire(),
-            "blind": self._blind(), "alert": self._alert()}
+            "blind": self._blind(), "traffic_light": self._traffic_light(), "alert": self._alert()}
 
   def settings(self) -> dict:
     return {"v": 1, "items": self._settings.items(*self._locks())}
@@ -203,6 +206,13 @@ class PhoneBridge:
     if not self.sm.alive["carState"]:
       return None
     return {"l": self.sm["carState"].leftBlindspot, "r": self.sm["carState"].rightBlindspot}
+
+  def _traffic_light(self) -> dict | None:
+    """The light the car itself reports, which may be another lane's. Null when the car reports nothing at all."""
+    light = self.sm["carStateSP"].trafficLight
+    if not self.sm.alive["carStateSP"] or not light.valid:
+      return None
+    return {"color": str(light.color), "dist_m": None if math.isnan(light.stopLineDistance) else round(light.stopLineDistance)}
 
   def _alert(self) -> dict | None:
     if not self.sm.alive["selfdriveState"]:

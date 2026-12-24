@@ -453,6 +453,31 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+  trafficLight @1 :TrafficLight;
+
+  # the light the car's own cameras or map report, for display only: it may be another lane's
+  struct TrafficLight {
+    valid @0 :Bool;  # the car sent its reading within the last second; color is none when it sees no light
+    monoTime @1 :UInt64;  # when that reading arrived
+    color @2 :Color;
+    source @3 :Source;
+    stopLineDistance @4 :Float32;  # m, NaN when unknown: no light, or the car is just past the line
+
+    enum Color {
+      none @0;
+      red @1;
+      green @2;
+      yellow @3;
+      off @4;  # a light with no lamp lit, as while it flashes
+    }
+
+    enum Source {
+      none @0;
+      map @1;
+      vision @2;
+      mapAndVision @3;
+    }
+  }
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

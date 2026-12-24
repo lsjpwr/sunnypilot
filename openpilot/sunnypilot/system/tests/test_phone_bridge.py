@@ -14,10 +14,13 @@ import threading
 
 import pytest
 
+from opendbc.car import structs
 from opendbc.car.structs import car
+from opendbc.car.tesla.interface import CarInterface
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.params import Params, UnknownKeyName
+from openpilot.selfdrive.car.helpers import convert_to_capnp
 from openpilot.sunnypilot.system import phone_bridge_settings
 from openpilot.sunnypilot.system.phone_bridge_settings import ALLOWED_TITLES, EXCLUDED, PhoneSettings
 from openpilot.sunnypilot.system.phone_bridge import (MAX_BODY, PAIR_CODE_PARAM, PAIR_CODE_LIFETIME_S, SERVICES, TOKEN_PARAM, PhoneBridge, in_subnet,
@@ -303,7 +306,8 @@ IN_SECTION = {"KoreaSectionAverage": 72 * KPH_TO_MS, "KoreaSectionSpeedLimit": 8
 CRUISE = {"vCruiseCluster": 127.}
 BY_PLAN = {"longitudinalPlanSource": "cruise"}
 BY_MODEL = {"longitudinalPlanSource": "e2e"}
-ALL_FIELDS = ("started", "engaged", "max_kph", "max_green", "speed_kph", "section", "lead", "desire", "blind", "alert")
+ALL_FIELDS = ("started", "engaged", "max_kph", "max_green", "speed_kph", "section", "lead", "desire", "blind", "traffic_light", "alert")
+RED_LIGHT = {"trafficLight": {"valid": True, "color": "red", "source": "vision", "stopLineDistance": 23.}}
 
 
 def hud(world, params=None, mem_params=None, stale=(), invalid=(), **messages):
@@ -451,6 +455,34 @@ class TestHud:
   def test_blind_spots(self, world):
     assert hud(world, carState={"leftBlindspot": False, "rightBlindspot": True})["blind"] == {"l": False, "r": True}
 
+  @pytest.mark.parametrize("light,expected", [
+    (RED_LIGHT["trafficLight"], {"color": "red", "dist_m": 23}),
+    ({"valid": True, "color": "none", "source": "map", "stopLineDistance": 52.}, {"color": "none", "dist_m": 52}),
+    (RED_LIGHT["trafficLight"] | {"stopLineDistance": float("nan")}, {"color": "red", "dist_m": None}),
+    ({"valid": True, "stopLineDistance": float("nan")}, {"color": "none", "dist_m": None}),
+    ({"valid": False}, None),
+  ])
+  def test_the_light_the_car_reports(self, world, light, expected):
+    assert hud(world, carStateSP={"trafficLight": light})["traffic_light"] == expected
+
+  @pytest.mark.parametrize("dat,expected", [  # frames a Model Y Juniper sent
+    ("181c2e2a4604", {"color": "green", "dist_m": 46}),
+    ("081cfe024004", {"color": "green", "dist_m": None}),
+    ("0000fe004000", {"color": "none", "dist_m": None}),
+  ])
+  def test_a_real_can_frame_reaches_the_phone(self, world, dat, expected):
+    CP = CarInterface.get_non_essential_params("TESLA_MODEL_Y")
+    CI = CarInterface(CP, CarInterface.get_non_essential_params_sp(CP, "TESLA_MODEL_Y"))
+    _, CS_SP = CI.update([(1, [(0x25D, bytes.fromhex(dat), 2)])])
+    assert hud(world, carStateSP=convert_to_capnp(CS_SP).to_dict())["traffic_light"] == expected
+
+  def test_the_message_takes_every_color_and_source_opendbc_has(self):
+    TrafficLight = structs.CarStateSP.TrafficLight
+    for color in TrafficLight.Color:
+      for source in TrafficLight.Source:
+        light = convert_to_capnp(structs.CarStateSP(trafficLight=TrafficLight(color=color, source=source))).trafficLight
+        assert (str(light.color), str(light.source)) == (color, source)
+
   def test_alert_is_passed_as_it_is(self, world):
     body = hud(world, selfdriveState={"alertText1": "Take Control", "alertText2": "Lane Departure", "alertStatus": "critical"})
     assert body["alert"] == {"text1": "Take Control", "text2": "Lane Departure", "status": "critical"}
@@ -463,14 +495,16 @@ class TestHud:
     ("selfdriveState", ("engaged", "alert")),
     ("selfdriveStateSP", ("engaged",)),
     ("carState", ("max_kph", "max_green", "speed_kph", "blind")),
+    ("carStateSP", ("traffic_light",)),
     ("controlsState", ()),  # only needed without a cluster speed
     ("longitudinalPlan", ("lead",)),
     ("modelV2", ("desire",)),
   ])
   def test_a_stale_message_blanks_its_fields_and_no_others(self, world, service, fields):
     body = hud(world, params=AUTO_SLA, stale=[service], mem_params=IN_SECTION, deviceState={"started": True},
-               selfdriveState={"enabled": True, "alertText1": "a", "alertStatus": "normal"}, carState=CRUISE, longitudinalPlan=BY_PLAN,
-               longitudinalPlanSP=sla_plan(80), modelV2={"meta": {"desireState": desires(d1=.9)}}, radarState={"leadOne": {"present": True, "dRel": 30.}})
+               selfdriveState={"enabled": True, "alertText1": "a", "alertStatus": "normal"}, carState=CRUISE, carStateSP=RED_LIGHT,
+               longitudinalPlan=BY_PLAN, longitudinalPlanSP=sla_plan(80), modelV2={"meta": {"desireState": desires(d1=.9)}},
+               radarState={"leadOne": {"present": True, "dRel": 30.}})
     for field in ALL_FIELDS:
       assert (body[field] is None) is (field in fields), field
 
