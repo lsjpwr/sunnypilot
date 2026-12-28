@@ -525,7 +525,7 @@
               "key": "LongitudinalPersonality",
               "widget": "multiple_button",
               "title": "Driving Personality",
-              "description": "Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows at the same distance as Standard, with gentler acceleration. On supported cars, you can cycle through these personalities with your steering wheel distance button.",
+              "description": "Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed keeps a longer gap than Standard, with gentler acceleration. On supported cars, you can cycle through these personalities with your steering wheel distance button.",
               "options": [
                 {
                   "value": 0,
