@@ -53,6 +53,7 @@ class HudRendererSP(HudRenderer):
     shown = sla_kph if sla_kph is not None else self.set_speed
     if self._engaged and self._shown_prev is not None and round(shown) != round(self._shown_prev):
       self._set_speed_changed_time = rl.get_time()
+      self._show_personality = False
     self._shown_prev = shown
     self._sla_kph = sla_kph
 

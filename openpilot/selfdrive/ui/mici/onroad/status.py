@@ -5,15 +5,12 @@ Override holds until engaged for OVERRIDE_HOLD, so flapping shows a steady overr
 """
 import numpy as np
 import raylib_nb as rl
-from opendbc.car.structs import car
-from openpilot.cereal import log
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app
 
 OVERRIDE_HOLD = 0.3
 STATUSES = tuple(UIStatus)
-GearShifter = car.CarState.GearShifter
 # MADS lateral-only steers, so it draws as engaged
 MADS_FOLD = {UIStatus.LAT_ONLY: UIStatus.ENGAGED}
 
@@ -51,25 +48,3 @@ class StatusFade:
     fallback = colors[UIStatus.DISENGAGED]
     rgba = sum(w * np.array([c.r, c.g, c.b, c.a], dtype=float) for w, c in zip(self._update(), (colors.get(s, fallback) for s in STATUSES), strict=True))
     return rl.Color(*np.round(rgba).astype(int).tolist())
-
-
-def openpilot_available() -> bool:
-  """Whether openpilot could drive right now. The path and lead bars only show while it could.
-  Unlike selfdriveState.engageable, what the driver is doing (braking, steering, cruise buttons) doesn't count."""
-  sm, CP = ui_state.sm, ui_state.CP
-  if sm['selfdriveState'].enabled:
-    return True
-  if not ui_state.started or CP is None or CP.passive:  # passive is dashcam mode
-    return False
-
-  cs = sm['carState']
-  unavailable = (
-    sm['extrinsicsCalibration'].calStatus != log.ExtrinsicsCalibration.Status.calibrated,
-    cs.gearShifter in (GearShifter.park, GearShifter.neutral, GearShifter.reverse),
-    cs.parkingBrake,
-    cs.accFaulted,
-    cs.steerFaultPermanent,
-    cs.espDisabled,
-    cs.invalidLkasSetting,
-  )
-  return not any(unavailable)
