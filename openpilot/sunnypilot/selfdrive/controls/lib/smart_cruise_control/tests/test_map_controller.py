@@ -202,7 +202,7 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     def needed(v_from, v_to):
       return (v_from ** 2 - v_to ** 2) / (2. * SLOWDOWN_DECEL) + v_to * TARGET_OFFSET
     assert CURVE_HORIZON_M >= needed(kph(125), MIN_V_MS)  # a hairpin off a 125 km/h road
-    assert BUMP_MAX_DISTANCE_M >= needed(kph(60), kph(BUMP_SPEED_RANGE[0]))  # the slowest bump setting on a 60 road
+    assert BUMP_MAX_DISTANCE_M >= needed(kph(80), kph(BUMP_SPEED_RANGE[0]))  # the slowest bump setting on an 80 road
     assert CAMERA_MAX_DISTANCE_M >= needed(kph(125), kph(30)) + CAMERA_MARGIN_M  # a 30 zone off a 125 km/h road
 
   def test_a_camera_limit_over_the_cars_speed_does_not_slow_it(self):

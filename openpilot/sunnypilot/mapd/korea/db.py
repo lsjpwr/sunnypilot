@@ -13,7 +13,7 @@ import math
 import os
 import sqlite3
 import struct
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
 from openpilot.sunnypilot.mapd.korea.geo import (M_PER_DEG_LAT, bearing, bearing_delta, closest_point_on_segment, haversine,
@@ -105,13 +105,19 @@ CAMERA_EXCLUDE_M = 10.
 # with the road.
 CAMERA_CORRIDOR_M = 30.
 
-# ~660 m box, then filtered down to BUMP_MAX_DISTANCE_M. Much tighter than the camera
-# horizon on purpose: a bump 2 km out is noise, and SCC-Map only needs the point once it
-# is inside braking range.
-BUMP_SEARCH_DEG = 0.006
-BUMP_MAX_DISTANCE_M = 400.
+# ~740 m box at its narrowest, then filtered down to BUMP_MAX_DISTANCE_M. Much tighter than
+# the camera horizon on purpose: a bump 2 km out is noise, and SCC-Map only needs the point
+# once its ramp starts: 585 m out for the slowest bump setting (20 km/h) on an 80 km/h road.
+BUMP_SEARCH_DEG = 0.0085
+BUMP_MAX_DISTANCE_M = 700.
+# Past BUMP_FAST_ROAD_MAX_M, korea_map_data takes a bump from this database only on a road limited to
+# BUMP_FAR_LIMIT_KPH or less (the phone app's are matched to our road already). No faster road has one,
+# but the streets beside and under it do: replayed over the logged drives up to 2026-12, 700 m everywhere
+# added 27 slowdowns, 23 of them for a bump the car never came near. This leaves 3 and 1.
+BUMP_FAST_ROAD_MAX_M = 400.
+BUMP_FAR_LIMIT_KPH = 80
 # Tighter than CAMERA_AHEAD_TOLERANCE because the same lateral offset subtends a much
-# larger angle at 400 m than at 2000 m -- 60 degrees here would pull in bumps on a side
+# larger angle at 700 m than at 2000 m -- 60 degrees here would pull in bumps on a side
 # street. The cost is that a bump just past a sharp bend is picked up later, which is
 # where the driver already is without this feature.
 BUMP_AHEAD_TOLERANCE = 45.
@@ -508,7 +514,6 @@ class KoreaMapDB:
   def next_camera(self, lat: float, lon: float, heading_deg: float | None,
                   route: list[tuple[float, float]] | None = None,
                   kinds: Collection[int] | None = None,
-                  corridor_m: float | None = None,
                   exclude: Collection[tuple[float, float]] = ()) -> Camera | None:
     """Nearest speed camera ahead of us, or None. Needs a heading to know what 'ahead' means.
 
@@ -522,18 +527,29 @@ class KoreaMapDB:
     passes any non-empty set. None means every kind; an empty set means no camera at all,
     which is how a driver turns camera slowdown off.
 
-    corridor_m, when given, also rejects a camera farther than that from the heading line
-    (see _on_path). korea_map_data passes CAMERA_CORRIDOR_M for the camera it brakes for when
-    the car is not on a route, and nothing for the speed limit ahead sign.
-
     exclude holds (lat, lon) points of cameras the driver has found not to enforce
     (KoreaCameraExclude). A camera within CAMERA_EXCLUDE_M of one is skipped before it can
     become the best, so like a kind that is off it never hides the camera behind it.
     """
+    return next(self.cameras_ahead(lat, lon, heading_deg, route, kinds, exclude=exclude), None)
+
+  def cameras_ahead(self, lat: float, lon: float, heading_deg: float | None,
+                    route: list[tuple[float, float]] | None = None,
+                    kinds: Collection[int] | None = None,
+                    corridor_m: float | None = None,
+                    exclude: Collection[tuple[float, float]] = ()) -> Iterator[Camera]:
+    """next_camera's camera, then each farther one with a lower limit than all before it, nearest first.
+
+    Those are all the cameras a slowdown can need: one with the same or a higher limit never asks for a
+    lower speed than the nearer one does. The lower one has to be known before the nearer one is passed,
+    or the car sees it too late to slow down for it. The arguments are next_camera's, and one more:
+
+    corridor_m, when given, also rejects a camera farther than that from the heading line
+    (see _on_path). korea_map_data passes CAMERA_CORRIDOR_M when the car is not on a route."""
     if heading_deg is None:
-      return None
+      return
     if kinds is not None and not kinds:
-      return None  # every kind off: no camera at all, an old kind-less database included
+      return  # every kind off: no camera at all, an old kind-less database included
 
     kind_column = "c.kind" if self._cam_has_kind else "NULL"
     facing_column = "c.facing" if self._cam_has_facing else str(FACING_UNKNOWN)
@@ -543,21 +559,16 @@ class KoreaMapDB:
       (lat - CAMERA_SEARCH_DEG, lat + CAMERA_SEARCH_DEG, lon - CAMERA_SEARCH_DEG, lon + CAMERA_SEARCH_DEG),
     ).fetchall()
 
-    best: Camera | None = None
-
-    for clat, clon, limit_kph, section_m, kind, facing in rows:
-      if kinds is not None and kind is not None and kind not in kinds:
-        continue
-      distance = haversine(lat, lon, clat, clon)
-      if distance > CAMERA_MAX_DISTANCE_M or (best is not None and distance >= best.distance_m):
-        continue
-      if excluded(clat, clon, exclude):
-        continue
-      if not _on_path(lat, lon, clat, clon, heading_deg, route, CAMERA_AHEAD_TOLERANCE, corridor_m=corridor_m):
-        continue
-      best = Camera(lat=clat, lon=clon, limit_kph=limit_kph, distance_m=distance, section_m=section_m, kind=kind, facing=facing)
-
-    return best
+    cameras = (Camera(lat=clat, lon=clon, limit_kph=limit_kph, distance_m=haversine(lat, lon, clat, clon), section_m=section_m,
+                      kind=kind, facing=facing)
+               for clat, clon, limit_kph, section_m, kind, facing in rows if kinds is None or kind is None or kind in kinds)
+    lowest = math.inf
+    for camera in sorted((c for c in cameras if c.distance_m <= CAMERA_MAX_DISTANCE_M), key=lambda c: c.distance_m):
+      # the limit first: the route check is the costly part
+      if camera.limit_kph < lowest and not excluded(camera.lat, camera.lon, exclude) and \
+         _on_path(lat, lon, camera.lat, camera.lon, heading_deg, route, CAMERA_AHEAD_TOLERANCE, corridor_m=corridor_m):
+        lowest = camera.limit_kph
+        yield camera
 
   def cameras_near(self, lat: float, lon: float, limit_kph: int, radius_m: float) -> list[Camera]:
     """Every camera within radius_m of (lat, lon) with this limit, nearest first. Any kind: the phone app and

@@ -36,10 +36,10 @@ BUMP_BEHIND = (37.5000, 127.0183, 0)      # ~150 m west
 BUMP_FAR = (37.5000, 127.0290, 0)         # ~800 m east, past BUMP_MAX_DISTANCE_M and the r-tree box
 BUMP_VIRTUAL_AHEAD = (37.5000, 127.0217, 2)
 
-# ~450 m east: inside the ~660 m r-tree search box (BUMP_SEARCH_DEG), but past
-# BUMP_MAX_DISTANCE_M (400 m) -- unlike BUMP_FAR above, the r-tree itself will return this
+# ~725 m east: inside the ~750 m r-tree search box (BUMP_SEARCH_DEG), but past
+# BUMP_MAX_DISTANCE_M (700 m) -- unlike BUMP_FAR above, the r-tree itself will return this
 # row, so only the Python-level `distance > BUMP_MAX_DISTANCE_M` check can reject it.
-BUMP_WITHIN_BOX_BUT_FAR = (37.5000, 127.0251, 0)
+BUMP_WITHIN_BOX_BUT_FAR = (37.5000, 127.0282, 0)
 
 # Same ~150 m ahead-distance as BUMP_AHEAD_150, offset north -- lateral to the eastbound
 # heading (90 deg) every test in this file drives with. bearing_delta stays well inside
@@ -319,7 +319,7 @@ class TestNextBump(KoreaMapDBTestCase):
   def test_ignores_a_bump_inside_the_rtree_box_but_past_bump_max_distance(self):
     """BUMP_FAR above sits outside the r-tree search box, so it never independently
     exercises the Python-level `distance > BUMP_MAX_DISTANCE_M` check -- the r-tree already
-    dropped it. This one is inside the box (~450 m < ~660 m) so only that check can reject it."""
+    dropped it. This one is inside the box (~725 m < ~750 m) so only that check can reject it."""
     database = self.open_db_with_bumps([BUMP_WITHIN_BOX_BUT_FAR])
     self.assertIsNone(database.next_bump(37.5000, 127.0200, 90.))
 
@@ -743,16 +743,14 @@ class TestRouteCorridorCameras(KoreaMapDBTestCase):
     """No route at all: the cone still offers the side-road camera for the sign, but it is
     no slowdown target."""
     self.assertIsNotNone(self.db.next_camera(37.5000, 127.0200, 90.))
-    self.assertIsNone(self.db.next_camera(37.5000, 127.0200, 90., corridor_m=CAMERA_CORRIDOR_M))
+    self.assertEqual(list(self.db.cameras_ahead(37.5000, 127.0200, 90., corridor_m=CAMERA_CORRIDOR_M)), [])
 
   def test_the_braking_corridor_keeps_a_camera_on_the_road(self):
     # A distinct path, for the same reason as test_a_camera_on_the_route_survives.
     cams = str(self.tmp_path / "korea_cameras_on_road.sqlite")
     write_db(cams, SCHEMA_CAMERAS, lambda con: insert_cameras(con, [CAM_AHEAD]))
     db = self.open_db(cams, str(self.tmp_path / "korea_links.sqlite"))
-    camera = db.next_camera(37.5000, 127.0200, 90., corridor_m=CAMERA_CORRIDOR_M)
-    self.assertIsNotNone(camera)
-    self.assertEqual(camera.limit_kph, 50)
+    self.assertEqual([c.limit_kph for c in db.cameras_ahead(37.5000, 127.0200, 90., corridor_m=CAMERA_CORRIDOR_M)], [50])
 
 
 # ~25 m north of the query point's road, ~150 m ahead: distance_to_route against
@@ -829,6 +827,31 @@ class TestCameraKindFilter(KoreaMapDBTestCase):
   def test_the_camera_carries_its_coordinate(self):
     camera = self.db.next_camera(37.5000, 127.0200, 90., kinds={CAMERA_SPEED})
     self.assertEqual((camera.lat, camera.lon), CAM_AHEAD[:2])
+
+
+class TestCamerasAhead(KoreaMapDBTestCase):
+  """cameras_ahead: every camera a slowdown can need, not only the nearest."""
+
+  def limits(self, cameras, **kwargs):
+    cams = str(self.tmp_path / "korea_cameras.sqlite")
+    links = str(self.tmp_path / "korea_links.sqlite")
+    write_db(cams, SCHEMA_CAMERAS, lambda con: insert_cameras(con, cameras))
+    write_db(links, SCHEMA_LINKS, lambda con: insert_links(con, [ROAD_60]))
+    return [c.limit_kph for c in self.open_db(cams, links).cameras_ahead(37.5000, 127.0200, 90., **kwargs)]
+
+  # every ~200 m east; stored out of order
+  ROW = [(37.5000, 127.0200 + i * 0.0023, limit, 0, kind) for i, limit, kind in
+         ((4, 30, CAMERA_SPEED), (1, 80, CAMERA_SPEED), (3, 80, CAMERA_SPEED), (2, 100, CAMERA_SPEED), (5, 50, CAMERA_SPEED))]
+
+  def test_the_nearest_then_each_lower_limit_behind_it(self):
+    self.assertEqual(self.limits(self.ROW), [80, 30])
+
+  def test_a_lower_camera_that_is_off_our_road_does_not_hide_the_next(self):
+    side = (37.5009, 127.0223, 30, 0, CAMERA_SPEED)  # ~200 m ahead, ~100 m north
+    self.assertEqual(self.limits([side, (37.5000, 127.0246, 50, 0, CAMERA_SPEED)], corridor_m=CAMERA_CORRIDOR_M), [50])
+
+  def test_nothing_without_a_kind_that_is_on(self):
+    self.assertEqual(self.limits(self.ROW, kinds=frozenset()), [])
 
 
 class TestCameraExclude(KoreaMapDBTestCase):

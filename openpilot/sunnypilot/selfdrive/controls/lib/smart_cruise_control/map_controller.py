@@ -107,8 +107,8 @@ class SmartCruiseControlMap:
     """One set of toggles per source, because the two sources fill this controller differently.
 
     OSM: the native mapd binary streams curve target velocities, gated by
-    SmartCruiseControlMap. Korea: korea_map_data writes the next speed bump, the next speed
-    camera and the curves ahead, so any Korea toggle that feeds one of them enables this:
+    SmartCruiseControlMap. Korea: korea_map_data writes the next speed bump, the speed
+    cameras and the curves ahead, so any Korea toggle that feeds one of them enables this:
     KoreaSpeedBumpEnabled, the two camera toggles, or KoreaExternalNavEnabled -- curve
     targets need the phone app's route line, and KoreaExternalNavEnabled is what lets it
     in. An empty MapTargetVelocities list still leaves the state machine a no-op, so

@@ -62,8 +62,8 @@ def make_data(link=None, camera=None, external=None):
   data.curve_points = []
   data.link = link
   data.camera = camera
-  data.slowdown_camera = None
-  data._camera_anchor = None
+  data.slowdown_cameras = []
+  data._camera_anchors = {}
   data.bump = None
   data.mem_params = StubMemParams()
   data.bump_enabled = False
@@ -114,8 +114,8 @@ def make_bump_data(bump=None, enabled=True, position=None, localizer_valid=True,
   data.bump = bump
   data.bump_enabled = enabled
   data.bump_target = 25 * CV.KPH_TO_MS
-  data.slowdown_camera = camera
-  data._camera_anchor = None
+  data.slowdown_cameras = [camera] if camera is not None else []
+  data._camera_anchors = {}
   data.camera_pass_hold = 60
   data._pass_hold = None
   data.last_position = position if position is not None else Coordinate(37.5, 127.0)
@@ -409,6 +409,9 @@ class StubDB:
 
   def next_camera(self, lat, lon, heading_deg, route=None, kinds=None, corridor_m=None, exclude=()):
     return None
+
+  def cameras_ahead(self, lat, lon, heading_deg, route=None, kinds=None, corridor_m=None, exclude=()):
+    return []
 
   def next_bump(self, lat, lon, heading_deg, route=None):
     return None
@@ -747,7 +750,7 @@ class TestRouteReachesTheLookups(unittest.TestCase):
     data.db = SimpleNamespace(
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: seen.update(link=k.get("route")),
-      next_camera=lambda *a, **k: seen.update(camera=k.get("route")),
+      cameras_ahead=lambda *a, **k: seen.update(cameras=k.get("route")) or [],
       next_bump=lambda *a, **k: seen.update(bump=k.get("route")),
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
@@ -755,8 +758,33 @@ class TestRouteReachesTheLookups(unittest.TestCase):
 
     data.update_location()
     self.assertEqual(seen["link"], route)
-    self.assertEqual(seen["camera"], route)
+    self.assertEqual(seen["cameras"], route)
     self.assertEqual(seen["bump"], route)
+
+  @parameterized.expand([
+    ("near on a fast road", 390., 100, True),
+    ("far on a fast road", 410., 100, False),
+    ("far on an 80 road", 690., 80, True),
+    ("far on a road with no known limit", 410., 0, False),
+    ("far on no road we know", 410., None, False),
+  ])
+  def test_far_bumps_need_a_slow_road(self, _, distance_m, road_kph, taken):
+    """Far bumps on fast roads belong to the streets beside and under them."""
+    data = make_data()
+    data.sm = SingleLocationSM(valid_fix())
+    data.last_position = Coordinate(37.5000, 127.0200)
+    bump = Bump(lat=37.5000, lon=127.0250, distance_m=distance_m)
+    data.db = SimpleNamespace(
+      reload_if_changed=lambda: False,
+      current_link=lambda *a, **k: Link(max_spd=road_kph, name="") if road_kph is not None else None,
+      next_camera=lambda *a, **k: None,
+      cameras_ahead=lambda *a, **k: [],
+      next_bump=lambda *a, **k: bump,
+      section_starts_near=lambda *a, **k: [],
+      section_end_ahead=lambda *a, **k: None,
+    )
+    data.update_location()
+    self.assertIs(data.bump, bump if taken else None)
 
   def test_no_route_source_means_an_empty_route(self):
     data = make_data()
@@ -768,26 +796,27 @@ class TestRouteReachesTheLookups(unittest.TestCase):
     data.update_location()
     self.assertEqual(data.route, [])
 
-  def test_the_enabled_kinds_reach_next_camera(self):
+  def test_the_enabled_kinds_reach_both_camera_lookups(self):
     data = make_data()
     data.sm = SingleLocationSM(valid_fix())
     data.last_position = Coordinate(37.5000, 127.0200)
     data.camera_kinds = frozenset({CAMERA_ZONE})
 
-    seen = {}
+    seen = []
     data.db = SimpleNamespace(
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: None,
-      next_camera=lambda *a, **k: seen.update(kinds=k.get("kinds")),
+      next_camera=lambda *a, **k: seen.append(k.get("kinds")),
+      cameras_ahead=lambda *a, **k: seen.append(k.get("kinds")) or [],
       next_bump=lambda *a, **k: None,
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
     )
 
     data.update_location()
-    self.assertEqual(seen["kinds"], frozenset({CAMERA_ZONE}))
+    self.assertEqual(seen, [frozenset({CAMERA_ZONE})] * 2)
 
-  def test_the_exclusions_reach_both_next_camera_calls(self):
+  def test_the_exclusions_reach_both_camera_lookups(self):
     """Off a route there are two lookups, the sign's and the slowdown's: an excluded camera
     must leave both."""
     data = make_data()
@@ -800,6 +829,7 @@ class TestRouteReachesTheLookups(unittest.TestCase):
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: None,
       next_camera=lambda *a, **k: seen.append(k.get("exclude")),
+      cameras_ahead=lambda *a, **k: seen.append(k.get("exclude")) or [],
       next_bump=lambda *a, **k: None,
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
@@ -821,6 +851,7 @@ class TestRouteReachesTheLookups(unittest.TestCase):
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: None,
       next_camera=lambda *a, **k: seen.append(k.get("route")),
+      cameras_ahead=lambda *a, **k: seen.append(k.get("route")) or [],
       next_bump=lambda *a, **k: None,
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
@@ -897,6 +928,7 @@ class TestRecentCameras(unittest.TestCase):
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: None,
       next_camera=lambda *a, **k: ahead[0],
+      cameras_ahead=lambda *a, **k: [c for c in ahead if c is not None],
       next_bump=lambda *a, **k: None,
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
@@ -1092,7 +1124,7 @@ class TestExcludeCommands(OpenpilotTestCase):
 
 
 class TestCameraTarget(unittest.TestCase):
-  """The next camera's SCC-Map point: its limit, CAMERA_MARGIN_M short of the camera."""
+  """The SCC-Map points of the cameras ahead: each one's limit, CAMERA_MARGIN_M short of it."""
 
   CAR = Coordinate(37.5000, 127.0200)
   AT = Coordinate(37.5000, 127.0257)   # ~503 m east
@@ -1124,6 +1156,16 @@ class TestCameraTarget(unittest.TestCase):
     self.assertAlmostEqual(points[0]["latitude"], self.CAR.latitude)
     self.assertAlmostEqual(points[0]["longitude"], self.CAR.longitude)
 
+  def test_every_camera_gets_its_own_point_and_the_farther_one_keeps_it_when_the_nearer_one_goes(self):
+    data = make_bump_data(position=self.CAR)
+    far = self.camera(at=Coordinate(37.5000, 127.0291), limit_kph=30)   # ~300 m behind AT
+    data.slowdown_cameras = [self.camera(limit_kph=80), far]
+    near_point, far_point = self.publish(data)
+    self.assertEqual([p["velocity"] for p in (near_point, far_point)], [80 * CV.KPH_TO_MS, 30 * CV.KPH_TO_MS])
+    self.assertAlmostEqual(Coordinate(far_point["latitude"], far_point["longitude"]).distance_to(Coordinate(far.lat, far.lon)), 50., delta=0.5)
+    data.slowdown_cameras = [far]
+    self.assertEqual(self.publish(data), [far_point])
+
   def test_the_camera_joins_the_bump_and_the_curves_nearest_first(self):
     data = make_bump_data(bump=Bump(lat=37.5000, lon=127.0217, distance_m=150.),
                           camera=self.camera(), position=self.CAR)
@@ -1141,7 +1183,7 @@ class TestCameraTarget(unittest.TestCase):
     first = self.publish(data)[0]
     closer = Coordinate(37.5000, 127.0220)  # ~177 m further east, still outside the margin
     data.last_position = closer
-    data.slowdown_camera = self.camera(car=closer)
+    data.slowdown_cameras = [self.camera(car=closer)]
     second = self.publish(data)[0]
     self.assertEqual((second["latitude"], second["longitude"]), (first["latitude"], first["longitude"]))
 
@@ -1150,11 +1192,11 @@ class TestCameraTarget(unittest.TestCase):
     the far side of the camera and reach the limit only after passing it."""
     data = make_bump_data(camera=self.camera(), position=self.CAR)
     self.publish(data)                      # placed ~50 m west of the camera
-    data.slowdown_camera = None
+    data.slowdown_cameras = []
     self.publish(data)                      # the camera went
     east = Coordinate(37.5000, 127.0314)    # ~503 m east of the camera, driving west
     data.last_position = east
-    data.slowdown_camera = self.camera(car=east)
+    data.slowdown_cameras = [self.camera(car=east)]
     point = self.publish(data)[0]
     self.assertLess(point["longitude"], east.longitude)
     self.assertGreater(point["longitude"], self.AT.longitude)  # between the car and the camera
@@ -1516,6 +1558,7 @@ class TestCameraPassHold(unittest.TestCase):
       reload_if_changed=lambda: False,
       current_link=lambda *a, **k: None,
       next_camera=lambda *a, **k: ahead[0],
+      cameras_ahead=lambda *a, **k: [c for c in ahead if c is not None],
       next_bump=lambda *a, **k: None,
       section_starts_near=lambda *a, **k: [],
       section_end_ahead=lambda *a, **k: None,
@@ -1548,7 +1591,7 @@ class TestCameraPassHold(unittest.TestCase):
 
   def test_the_camera_ahead_keeps_its_own_ramp(self):
     data = self.pass_pole(signal_camera(50, 35., *self.POLE, facing=FACING_REAR))
-    data.slowdown_camera = signal_camera(30, 290., self.POLE[0], self.POLE[1] + 300. / self.M_PER_DEG_LON)
+    data.slowdown_cameras = [signal_camera(30, 290., self.POLE[0], self.POLE[1] + 300. / self.M_PER_DEG_LON)]
     points = self.targets(data, 10.)
     self.assertEqual([p["velocity"] for p in points], [50 * CV.KPH_TO_MS, 30 * CV.KPH_TO_MS])
 
@@ -1644,7 +1687,7 @@ class TestCarryAlongTheRoute(unittest.TestCase):
 
 
 DB_CAMERA = Camera(lat=37.5000, lon=127.0300, limit_kph=80, distance_m=882., section_m=0, kind=CAMERA_SPEED)
-DB_BUMP = Bump(lat=37.5000, lon=127.0250, distance_m=441.)
+DB_BUMP = Bump(lat=37.5000, lon=127.0240, distance_m=353.)
 
 
 def east(m):
@@ -1670,7 +1713,8 @@ def phone_tick(*navs, starts=(), end=None, near=lambda *a: [], **attrs):
   for key, value in attrs.items():
     setattr(data, key, value)
   data.db = SimpleNamespace(reload_if_changed=lambda: False, current_link=lambda *a, **k: None,
-                            next_camera=lambda *a, **k: DB_CAMERA, next_bump=lambda *a, **k: DB_BUMP,
+                            next_camera=lambda *a, **k: DB_CAMERA, cameras_ahead=lambda *a, **k: [DB_CAMERA],
+                            next_bump=lambda *a, **k: DB_BUMP,
                             section_starts_near=lambda *a, **k: list(starts), section_end_ahead=lambda *a, **k: end,
                             cameras_near=near, close=lambda: None)
   for i, nav in enumerate(navs):
@@ -1686,7 +1730,7 @@ class TestPhoneItems(unittest.TestCase):
   def test_a_phone_camera_brakes_in_place_of_the_database_one(self):
     data = phone_tick(phone_nav(phone_item(limit=50)))
     self.assertEqual(data.camera.limit_kph, 50)
-    self.assertIs(data.slowdown_camera, data.camera)
+    self.assertEqual(data.slowdown_cameras, [data.camera])
     self.assertAlmostEqual(data.camera.distance_m, 100., delta=1.)
     self.assertEqual((data.camera.kind, data.camera.facing), (CAMERA_SPEED, FACING_UNKNOWN))
 
@@ -1729,10 +1773,16 @@ class TestPhoneItems(unittest.TestCase):
     self.assertEqual(phone_tick(phone_nav(*items), camera_kinds=frozenset({CAMERA_SPEED})).camera.limit_kph, 60)
     self.assertEqual(phone_tick(phone_nav(*items), camera_exclude=(east(100.),)).camera.limit_kph, 60)
 
+  def test_a_lower_limit_behind_the_nearest_phone_camera_brakes_too(self):
+    data = phone_tick(phone_nav(*(phone_item(m=m, limit=limit) for m, limit in ((100., 80), (300., 100), (400., 80), (600., 50)))))
+    self.assertEqual(data.camera.limit_kph, 80)  # the sign stays with the nearest
+    self.assertEqual([c.limit_kph for c in data.slowdown_cameras], [80, 50])
+
   def test_items_beyond_where_the_database_looks_are_not_taken(self):
     """Kakao starts with the list it had where the app last ran, which may be another town."""
     self.assertEqual(phone_tick(phone_nav(phone_item(m=3000.), phone_item(m=500., limit=60))).camera.limit_kph, 60)
-    self.assertIsNone(phone_tick(phone_nav(phone_item("bump", m=500., limit=0))).bump)
+    self.assertIsNone(phone_tick(phone_nav(phone_item("bump", m=800., limit=0))).bump)
+    self.assertIsNotNone(phone_tick(phone_nav(phone_item("bump", m=600., limit=0))).bump)  # on our road, whatever its limit
 
   def test_a_phone_bump_is_measured_from_the_car(self):
     data = phone_tick(phone_nav(phone_item("bump", m=80., limit=0)))
@@ -1997,7 +2047,7 @@ class TestPhoneCameraMatchesTheDatabase(unittest.TestCase):
     self.assertEqual((data.camera.lat, data.camera.lon), east(110.))
     self.assertAlmostEqual(data.camera.distance_m, 110., delta=1.)  # from the car, to the database's place
     self.assertEqual(data.camera.limit_kph, 50)
-    self.assertIs(data.slowdown_camera, data.camera)
+    self.assertEqual(data.slowdown_cameras, [data.camera])
 
   def test_the_candidates_are_the_same_limit_within_the_match_radius_of_the_phones_place(self):
     calls = []
@@ -2108,7 +2158,7 @@ class TestMobileCameras(unittest.TestCase):
     self.assertEqual(calls, [])
     self.assertEqual((data.camera.kind, data.camera.facing, data.camera.limit_kph), (CAMERA_MOBILE, FACING_REAR, 50))
     self.assertEqual((data.camera.lat, data.camera.lon), east(100.))
-    self.assertIs(data.slowdown_camera, data.camera)
+    self.assertEqual(data.slowdown_cameras, [data.camera])
 
   def test_a_mobile_camera_without_a_rear_mark_has_no_known_facing(self):
     data = phone_tick(parsed_nav(entry(100., c="t7")), camera_kinds=self.MOBILE)
