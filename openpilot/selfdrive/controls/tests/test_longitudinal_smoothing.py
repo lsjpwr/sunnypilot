@@ -14,6 +14,7 @@ from openpilot.selfdrive.controls.lib.accel_boost import get_accel_boost
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import RELEASE_DEBOUNCE_FRAMES
 
 
 class TestLongitudinalSmoothing(OpenpilotTestCase):
@@ -172,7 +173,9 @@ class TestLongitudinalSmoothing(OpenpilotTestCase):
           sm["carState"].vCruise = V_CRUISE_UNSET
         planner.update(sm)
         self.assertGreater(planner.output_a_target, 0.0, "Reset must use measured acceleration instead of stale braking")
-        self.assertFalse(planner.output_should_stop)
+        for _ in range(RELEASE_DEBOUNCE_FRAMES - 1):
+          planner.update(sm)
+        self.assertFalse(planner.output_should_stop, "The stop must release once StopHold's debounce is over")
 
 
 if __name__ == "__main__":
