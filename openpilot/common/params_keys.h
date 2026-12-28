@@ -299,16 +299,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"KoreaCameraExcludeUndo", {PERSISTENT, INT, "0"}},                 // sunnylink 버튼: 1이면 마지막 하나, 2면 전부 되살린다. mapd가 처리하고 0으로 되돌린다
     {"KoreaCameraPage", {PERSISTENT, STRING, ""}},                      // 로그 리포 cameras.md 내용: 최근·제외 카메라의 카카오맵 링크. mapd가 쓰고 github_uploader가 주차 중에 올린다. 좌표라서 BACKUP과 sunnylink에서 뺀다
     {"KoreaCameraRecent", {PERSISTENT, STRING, ""}},                    // JSON [[lat, lon, limit, "MM-DD HH:MM", id], ...]: 최근 지난 감속 카메라 100대, 최신순. 좌표라서 BACKUP에서 뺀다
-    {"KoreaCameraMargin", {PERSISTENT | BACKUP, INT, "50"}},              // m, 제한속도 도달 여유 거리
     {"KoreaCameraPassHold", {PERSISTENT | BACKUP, INT, "60"}},            // m, 후면·양방향으로 확인된 카메라를 지난 뒤 이 거리까지 제한속도 유지 (0: 끔)
-    {"KoreaCameraSlowdownDistance", {PERSISTENT | BACKUP, INT, "1000"}},  // m, 100 km/h 기준 카메라 감속 시작 거리, 속도에 비례 (0: 감속 세기만)
     {"KoreaCameraSectionEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},      // 구간단속 시점·종점
     {"KoreaCameraSpeedEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},        // 카메라 감속: 과속, 신호·과속, 노인·어린이 보호구역
     {"KoreaCameraMobileExclude", {PERSISTENT | BACKUP, BOOL, "1"}},       // 이동식 단속 제외
     {"KoreaExternalNavEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"KoreaMapApiKey", {PERSISTENT | BACKUP | DONT_LOG, STRING, ""}},   // DONT_LOG: 업로드되는 로그(initData)에 키를 싣지 않는다
     {"KoreaMapAutoDownload", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"MapSlowdownDecel", {PERSISTENT | BACKUP, FLOAT, "0.6"}},           // m/s^2, SCC-Map slowdowns: cameras, bumps, route curves
     {"KoreaRouteCurveEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},       // slow down for the route's curves
     {"KoreaSpeedBumpArchSpeed", {PERSISTENT | BACKUP, INT, "25"}},        // km/h, 이름과 달리 모든 방지턱
     {"KoreaSpeedBumpEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},

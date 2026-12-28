@@ -20,10 +20,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
-# korea-dev: commaai uses -0.5 (#39060). SCC-Map and SLA brake through the cruise candidate (they return a_ego as
-# their a_target), so -0.5 caps their slowdowns: closed loop, SCC-Map 100->60 km/h at 0.6 m/s^2 arrives 8.9 km/h
-# over and a 1.2 m/s^2 curve 33.1 km/h over, against 0.5 and 4.6 at -1.2 (test_cruise_min_closed_loop.py).
-A_CRUISE_MIN = -1.2
+A_CRUISE_MIN = -0.5  # SCC-Map's slowdowns brake within this too: map_controller.SLOWDOWN_DECEL stays under it
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 

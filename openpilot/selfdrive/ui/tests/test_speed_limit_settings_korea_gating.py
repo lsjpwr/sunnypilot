@@ -12,7 +12,7 @@ speed_limit_settings.py:_update_state() enables three action items on different 
     it ultimately drives SmartCruiseControlMap, which cannot act without one of those;
     _bump_speed additionally requires KoreaSpeedBumpEnabled.
   - the camera toggles (_camera_kinds) require MapDataSource == korea only -- they also filter the
-    speed limit ahead sign, which every car shows; _camera_margin also requires long or ICBM.
+    speed limit ahead sign, which every car shows.
 Previously uncovered by any committed test. Drives the real _update_state() on a real
 constructed layout rather than reimplementing the predicate.
 """
@@ -251,24 +251,17 @@ class TestSpeedLimitSettingsKoreaGating(OpenpilotTestCase):
     ui_state.CP = SimpleNamespace()
     ui_state.CP_SP = None
 
-    with subtests.test(case="korea + no longitudinal -> kinds enabled (they filter the HUD sign), margin disabled"):
+    with subtests.test(case="korea + no longitudinal -> kinds enabled (they filter the HUD sign)"):
       ui_state.params.put("MapDataSource", int(MapSource.korea), block=True)
       ui_state.has_longitudinal_control = False
       ui_state.has_icbm = False
       layout._update_state()
       self.assertTrue(all(toggle.action_item.enabled for toggle in layout._camera_kinds))
-      self.assertFalse(layout._camera_margin.action_item.enabled)
-
-    with subtests.test(case="korea + longitudinal -> margin enabled too"):
-      ui_state.has_longitudinal_control = True
-      layout._update_state()
-      self.assertTrue(layout._camera_margin.action_item.enabled)
 
     with subtests.test(case="osm -> everything camera-related disabled"):
       ui_state.params.put("MapDataSource", int(MapSource.osm), block=True)
       layout._update_state()
       self.assertFalse(any(toggle.action_item.enabled for toggle in layout._camera_kinds))
-      self.assertFalse(layout._camera_margin.action_item.enabled)
 
   @unittest.skipIf(not os.environ.get("DISPLAY"), "needs a display; run under xvfb-run")
   def test_bump_speed_label_converts_for_is_metric(self, subtests):

@@ -41,7 +41,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.long_cost_tuning import (
   LEAD_VELOCITY_COST_MIN,
 )
 from openpilot.sunnypilot.mapd.korea.db import CAMERA_KIND_PARAMS
-from openpilot.sunnypilot.mapd.live_map_data.korea_map_data import CAMERA_MARGIN_RANGE, CAMERA_PASS_HOLD_RANGE
+from openpilot.sunnypilot.mapd.live_map_data.korea_map_data import CAMERA_PASS_HOLD_RANGE
 from openpilot.sunnypilot.system.phone_bridge_settings import ALLOWED_TITLES
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
@@ -538,8 +538,8 @@ class TestKoreaSectionsOnCruise(OpenpilotTestCase):
 
   def test_each_section_holds_its_items_in_order(self, schema):
     assert _section_keys(schema, "cruise", "korea_speed_cameras") == [
-      "KoreaCameraSpeedEnabled", "KoreaCameraSectionEnabled", "KoreaCameraMobileExclude", "KoreaCameraMargin",
-      "KoreaCameraPassHold", "KoreaCameraSlowdownDistance", "MapSlowdownDecel",
+      "KoreaCameraSpeedEnabled", "KoreaCameraSectionEnabled", "KoreaCameraMobileExclude",
+      "KoreaCameraPassHold",
       "KoreaCameraExcludePick", "KoreaCameraExcludeCount", "KoreaCameraExcludeUndo",
       "KoreaMapApiKey"]
     assert _section_keys(schema, "cruise", "korea_speed_bumps") == [
@@ -557,18 +557,13 @@ class TestKoreaSectionsOnCruise(OpenpilotTestCase):
 
 
 class TestHighwayDriveSettings(OpenpilotTestCase):
-  """The three settings from the 2026-10-03 highway drives."""
+  """The settings from the 2026-10-03 highway drives."""
 
   def test_the_road_limit_mode_offers_always_30_and_under_never(self, schema):
     item = _find_item(schema, "TeslaAutoSpeedLimitRoadMode")
     assert item is not None
     assert item["widget"] == "multiple_button"
     assert [(o["value"], o["label"]) for o in item["options"]] == [(0, "Always"), (1, "30 and Under"), (2, "Never")]
-
-  def test_the_slowdown_strength_spans_0_5_to_1_2(self, schema):
-    item = _find_item(schema, "MapSlowdownDecel")
-    assert item is not None
-    assert (item["widget"], item["min"], item["max"], item["step"]) == ("option", 0.5, 1.2, 0.1)
 
   def test_route_curves_have_their_own_toggle(self, schema):
     item = _find_item(schema, "KoreaRouteCurveEnabled")
@@ -616,23 +611,20 @@ class TestKoreaCameraKindsRemote(OpenpilotTestCase):
     assert "offroad_only" not in _flatten_rule_types(item.get("enablement"))
     assert not item.get("needs_onroad_cycle")
 
-  @parameterized.expand([("KoreaCameraMargin", CAMERA_MARGIN_RANGE), ("KoreaCameraPassHold", CAMERA_PASS_HOLD_RANGE)],
-                        names=["key", "bounds"])
-  def test_margin_matches_the_backend_range(self, schema, key, bounds):
-    """korea_map_data clamps to these ranges; a wider remote range would offer values
+  def test_the_pass_hold_matches_the_backend_range(self, schema):
+    """korea_map_data clamps to this range; a wider remote range would offer values
     that silently snap back."""
-    item = _find_item(schema, key)
-    assert item is not None, f"{key} missing from settings_ui schema"
+    item = _find_item(schema, "KoreaCameraPassHold")
+    assert item is not None, "KoreaCameraPassHold missing from settings_ui schema"
     assert item.get("widget") == "option"
-    assert (item.get("min"), item.get("max")) == bounds
+    assert (item.get("min"), item.get("max")) == CAMERA_PASS_HOLD_RANGE
     assert item.get("step") == 10
     assert item.get("unit") == "m"
 
-  @parameterized.expand(["KoreaCameraMargin", "KoreaCameraPassHold"], names=["key"])
-  def test_margin_needs_a_capability_and_the_korea_source(self, schema, key):
-    """Both only move the SmartCruiseControlMap slowdown, which cannot act without
+  def test_the_pass_hold_needs_a_capability_and_the_korea_source(self, schema):
+    """It only moves the SmartCruiseControlMap slowdown, which cannot act without
     longitudinal control or ICBM -- the same gate as Speed Bump Slowdown."""
-    item = _find_item(schema, key)
+    item = _find_item(schema, "KoreaCameraPassHold")
     assert item is not None
     assert _references_capability_field(item.get("enablement"), "has_longitudinal_control")
     assert _references_capability_field(item.get("enablement"), "has_icbm")
@@ -640,10 +632,12 @@ class TestKoreaCameraKindsRemote(OpenpilotTestCase):
 
 
 class TestRemovedKoreaSettings(OpenpilotTestCase):
-  """KoreaCameraSpeedEnabled, KoreaCameraPassHold and KoreaSpeedBumpArchSpeed do these four's work since 2026-12-20."""
+  """Since 2026-12-20 KoreaCameraSpeedEnabled, KoreaCameraPassHold and KoreaSpeedBumpArchSpeed do the first four's work;
+  since 2026-12-28 SCC-Map slows at one SLOWDOWN_DECEL and starts where that puts it, which leaves nothing for the rest."""
 
   @parameterized.expand(["KoreaCameraSignalEnabled", "KoreaCameraZoneEnabled", "KoreaCameraPassHoldRearOnly",
-                         "KoreaSpeedBumpTrapezoidSpeed"], names=["key"])
+                         "KoreaSpeedBumpTrapezoidSpeed", "KoreaCameraMargin", "KoreaCameraSlowdownDistance",
+                         "MapSlowdownDecel"], names=["key"])
   def test_it_is_gone_from_the_registry_sunnylink_and_the_phone(self, schema, key):
     """An unregistered key's file is deleted when the manager starts (Params::clearAll)."""
     assert key.encode() not in Params().all_keys()

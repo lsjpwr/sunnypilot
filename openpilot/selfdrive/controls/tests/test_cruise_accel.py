@@ -14,7 +14,7 @@ def jerk_step(v_ego):
 
 
 class TestCruiseAccel(OpenpilotTestCase):
-  """commaai's cruise law (#39127, #39266, #39589) as korea-dev runs it, with A_CRUISE_MIN kept at -1.2."""
+  """commaai's cruise law (#39127, #39266, #39589)."""
   def test_target_is_the_speed_gap_within_the_jerk_limit(self):
     self.assertAlmostEqual(cruise_accel(20.42, 20.0, 0.4, 0.4), 0.42, places=5)
     self.assertAlmostEqual(cruise_accel(21.0, 20.0, 0.4, 0.4), 0.4 + jerk_step(20.0), places=5)
@@ -28,5 +28,5 @@ class TestCruiseAccel(OpenpilotTestCase):
     self.assertAlmostEqual(cruise_accel(30.0, 10.0, 0.0, 1.0), jerk_step(10.0))
 
   def test_deceleration_is_capped_at_a_cruise_min(self):
-    self.assertEqual(A_CRUISE_MIN, -1.2)
-    self.assertAlmostEqual(cruise_accel(0.0, 20.0, -1.2, -1.2), -1.2)
+    self.assertEqual(A_CRUISE_MIN, -0.5)
+    self.assertAlmostEqual(cruise_accel(0.0, 20.0, -0.5, -0.5), -0.5)

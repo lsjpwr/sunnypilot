@@ -69,8 +69,6 @@ def make_data(link=None, camera=None, external=None):
   data.bump_enabled = False
   data.bump_target = 25 * CV.KPH_TO_MS
   data.camera_kinds = frozenset(CAMERA_KIND_PARAMS)
-  data.camera_margin = 50
-  data.camera_slowdown_m = 0
   data.camera_exclude = ()
   data._camera_exclude_raw = None
   data.camera_recent = []
@@ -109,7 +107,7 @@ class StubMemParams:
     self.values.pop(key, None)
 
 
-def make_bump_data(bump=None, enabled=True, position=None, localizer_valid=True, camera=None, margin=50, slowdown=0):
+def make_bump_data(bump=None, enabled=True, position=None, localizer_valid=True, camera=None):
   """A KoreaMapData wired only far enough to exercise publish_targets."""
   data = KoreaMapData.__new__(KoreaMapData)
   data.mem_params = StubMemParams()
@@ -118,8 +116,6 @@ def make_bump_data(bump=None, enabled=True, position=None, localizer_valid=True,
   data.bump_target = 25 * CV.KPH_TO_MS
   data.slowdown_camera = camera
   data._camera_anchor = None
-  data.camera_margin = margin
-  data.camera_slowdown_m = slowdown
   data.camera_pass_hold = 60
   data._pass_hold = None
   data.last_position = position if position is not None else Coordinate(37.5, 127.0)
@@ -848,13 +844,12 @@ class TestReadCameraParams(OpenpilotTestCase):
     data.read_camera_params()
     return data
 
-  def test_the_defaults_are_every_kind_on_and_50_m(self):
+  def test_the_defaults_are_every_kind_on(self):
     """get_bool does not fall back to a default -- manager_init writes the defaults into the
     unset params at boot. So the defaults are checked here, and the read separately below."""
     params = Params()
     for key in (*CAMERA_KIND_PARAMS.values(), "KoreaCameraMobileExclude"):
       self.assertTrue(params.get_default_value(key), key)
-    self.assertEqual(params.get_default_value("KoreaCameraMargin"), 50)
 
   def test_a_kind_that_is_off_is_left_out(self):
     params = Params()
@@ -862,16 +857,6 @@ class TestReadCameraParams(OpenpilotTestCase):
       params.put_bool(key, True, block=True)
     params.put_bool("KoreaCameraSectionEnabled", False, block=True)
     self.assertEqual(self.read().camera_kinds, {CAMERA_SPEED, CAMERA_SIGNAL, CAMERA_ZONE})
-
-  def test_the_margin_falls_back_to_its_default_and_is_clamped(self):
-    self.assertEqual(self.read().camera_margin, 50)  # unset: get_sanitize_int_param reads the default
-    Params().put("KoreaCameraMargin", 500, block=True)
-    self.assertEqual(self.read().camera_margin, 300)
-
-  def test_the_slowdown_start_falls_back_to_1_km_and_is_clamped(self):
-    self.assertEqual(self.read().camera_slowdown_m, 1000)
-    Params().put("KoreaCameraSlowdownDistance", 5000, block=True)
-    self.assertEqual(self.read().camera_slowdown_m, 2000)
 
   def test_the_pass_hold_falls_back_to_60_m_and_is_clamped(self):
     self.assertEqual(Params().get_default_value("KoreaCameraPassHold"), 60)
@@ -1107,7 +1092,7 @@ class TestExcludeCommands(OpenpilotTestCase):
 
 
 class TestCameraTarget(unittest.TestCase):
-  """The next camera's SCC-Map point: its limit, camera_margin metres short of the camera."""
+  """The next camera's SCC-Map point: its limit, CAMERA_MARGIN_M short of the camera."""
 
   CAR = Coordinate(37.5000, 127.0200)
   AT = Coordinate(37.5000, 127.0257)   # ~503 m east
@@ -1124,7 +1109,7 @@ class TestCameraTarget(unittest.TestCase):
 
   def test_the_point_sits_the_margin_short_of_the_camera(self):
     camera = self.camera()
-    points = self.publish(make_bump_data(camera=camera, margin=50, position=self.CAR))
+    points = self.publish(make_bump_data(camera=camera, position=self.CAR))
     self.assertEqual(len(points), 1)
     point = Coordinate(points[0]["latitude"], points[0]["longitude"])
     self.assertAlmostEqual(self.CAR.distance_to(point), camera.distance_m - 50., delta=0.5)
@@ -1132,30 +1117,10 @@ class TestCameraTarget(unittest.TestCase):
     # the camera's own limit: no speed limit offset on this path
     self.assertAlmostEqual(points[0]["velocity"], 50 * CV.KPH_TO_MS)
 
-  def test_the_camera_point_carries_when_its_slowdown_starts(self):
-    # SCC-Map scales the start with the car's speed: 1000 m at 100 km/h is 36 s. The margin tells it how far
-    # short of the camera the point already sits; bumps and curves carry neither
-    data = make_bump_data(bump=Bump(lat=37.5000, lon=127.0217, distance_m=150.),
-                          camera=self.camera(), margin=50, slowdown=1000, position=self.CAR)
-    data.curve_points = [(37.5000, 127.0234, 12.)]
-    points = self.publish(data)
-    self.assertEqual([p.get("margin_m") for p in points], [None, None, 50])
-    self.assertEqual(["start_s" in p for p in points], [False, False, True])
-    self.assertAlmostEqual(points[2]["start_s"], 36.)
-
-  def test_no_slowdown_start_is_a_zero_start(self):
-    points = self.publish(make_bump_data(camera=self.camera(), margin=150, slowdown=0, position=self.CAR))
-    self.assertEqual(points[0]["start_s"], 0.)
-
-  def test_a_zero_margin_puts_the_point_on_the_camera(self):
-    points = self.publish(make_bump_data(camera=self.camera(), margin=0, position=self.CAR))
-    self.assertAlmostEqual(points[0]["latitude"], self.AT.latitude)
-    self.assertAlmostEqual(points[0]["longitude"], self.AT.longitude)
-
   def test_inside_the_margin_the_point_is_the_car(self):
     """SCC-Map keeps a point at distance zero due, so the limit holds until the camera is passed."""
     near = Coordinate(37.5000, 127.0203)   # ~26 m east, inside a 50 m margin
-    points = self.publish(make_bump_data(camera=self.camera(at=near), margin=50, position=self.CAR))
+    points = self.publish(make_bump_data(camera=self.camera(at=near), position=self.CAR))
     self.assertAlmostEqual(points[0]["latitude"], self.CAR.latitude)
     self.assertAlmostEqual(points[0]["longitude"], self.CAR.longitude)
 
@@ -1172,7 +1137,7 @@ class TestCameraTarget(unittest.TestCase):
   def test_the_point_stays_put_while_the_car_approaches(self):
     """The point stays where it was placed, so the distance SCC-Map ramps its target down along
     shrinks steadily as the car closes in."""
-    data = make_bump_data(camera=self.camera(), margin=50, position=self.CAR)
+    data = make_bump_data(camera=self.camera(), position=self.CAR)
     first = self.publish(data)[0]
     closer = Coordinate(37.5000, 127.0220)  # ~177 m further east, still outside the margin
     data.last_position = closer
@@ -1183,7 +1148,7 @@ class TestCameraTarget(unittest.TestCase):
   def test_a_camera_met_again_from_the_other_side_is_placed_anew(self):
     """Without dropping the anchor when the camera goes, a return trip would reuse a point on
     the far side of the camera and reach the limit only after passing it."""
-    data = make_bump_data(camera=self.camera(), margin=50, position=self.CAR)
+    data = make_bump_data(camera=self.camera(), position=self.CAR)
     self.publish(data)                      # placed ~50 m west of the camera
     data.slowdown_camera = None
     self.publish(data)                      # the camera went
@@ -1575,7 +1540,6 @@ class TestCameraPassHold(unittest.TestCase):
         self.assertEqual(len(points), 1)
         self.assertEqual((points[0]["latitude"], points[0]["longitude"]), (data.last_position.latitude, data.last_position.longitude))
         self.assertAlmostEqual(points[0]["velocity"], 50 * CV.KPH_TO_MS)
-        self.assertNotIn("start_s", points[0])
 
   def test_it_lets_go_past_the_hold_for_good(self):
     data = self.pass_pole(signal_camera(50, 35., *self.POLE, facing=FACING_REAR))
@@ -1587,7 +1551,6 @@ class TestCameraPassHold(unittest.TestCase):
     data.slowdown_camera = signal_camera(30, 290., self.POLE[0], self.POLE[1] + 300. / self.M_PER_DEG_LON)
     points = self.targets(data, 10.)
     self.assertEqual([p["velocity"] for p in points], [50 * CV.KPH_TO_MS, 30 * CV.KPH_TO_MS])
-    self.assertEqual(["start_s" in p for p in points], [False, True])
 
   def test_closing_the_source_drops_it(self):
     data = self.pass_pole(signal_camera(50, 35., *self.POLE, facing=FACING_REAR))
@@ -1862,7 +1825,7 @@ class MapTickTestCase(unittest.TestCase):
     write_db(bmps, SCHEMA_BUMPS, lambda con: insert_bumps(con, [(*east(m), kind) for m, kind in bumps]))
 
     data = make_data(external=StubExternal(nav))
-    data.params.values.update({"KoreaCameraMargin": 50, "KoreaCameraSlowdownDistance": 1000, "KoreaCameraPassHold": 60,
+    data.params.values.update({"KoreaCameraPassHold": 60,
                                "KoreaCameraMobileExclude": True, "KoreaSpeedBumpEnabled": True, "KoreaSpeedBumpArchSpeed": 25,
                                **dict.fromkeys(CAMERA_KIND_PARAMS.values(), True), **settings})
     data.db = KoreaMapDB(cams, links, bmps)
@@ -2157,7 +2120,7 @@ class TestMobileCameras(unittest.TestCase):
 
   def read_kinds(self, **toggles):
     data = make_data()
-    data.params.values.update({"KoreaCameraMargin": 50, "KoreaCameraSlowdownDistance": 0, "KoreaCameraPassHold": 60,
+    data.params.values.update({"KoreaCameraPassHold": 60,
                                **dict.fromkeys(CAMERA_KIND_PARAMS.values(), True), **toggles})
     data.read_camera_params()
     return data.camera_kinds

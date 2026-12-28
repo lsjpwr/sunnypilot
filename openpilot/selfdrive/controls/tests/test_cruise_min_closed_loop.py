@@ -17,11 +17,11 @@ from openpilot.common.test import OpenpilotTestCase
 import openpilot.selfdrive.controls.lib.longitudinal_planner as lp
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
-from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.map_controller import allowed_speed
+from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.map_controller import SLOWDOWN_DECEL, allowed_speed
 
 KPH = 1 / 3.6
 ACTUATOR_TAU = 0.3  # s, car's response to the accel command
-ARRIVAL_MARGIN_KPH = 3.0
+ARRIVAL_MARGIN_KPH = 1.0
 
 
 def run(a_cruise_min, start_kph, target_fn, distance_m):
@@ -66,7 +66,7 @@ def run(a_cruise_min, start_kph, target_fn, distance_m):
   return v / KPH, a_min, t
 
 
-def scc_map(start_kph=100, point_kph=60, decel=0.6):
+def scc_map(start_kph=100, point_kph=60, decel=SLOWDOWN_DECEL):
   # the car starts where the ramp from point_kph at `decel` meets start_kph, plus 50 m of cruise
   vt, v0 = point_kph * KPH, start_kph * KPH
   d0 = (v0 ** 2 - vt ** 2) / (2 * decel) + vt * 1.0 + 50
@@ -78,22 +78,21 @@ def sla_step(start_kph=100, limit_kph=80, lead_m=300):
   return (lambda s: limit_kph * KPH), lead_m
 
 
-def curve(start_kph=100, curve_kph=50, decel=1.2):
-  return scc_map(start_kph, curve_kph, decel)
-
-
 CASES = {
-  "scc_map_100_60_decel0.6": (100, 60, scc_map(100, 60, 0.6), 0.6),
+  "camera_100_60": (100, 60, scc_map(100, 60), SLOWDOWN_DECEL),
+  "camera_125_100": (125, 100, scc_map(125, 100), SLOWDOWN_DECEL),
+  "curve_100_50": (100, 50, scc_map(100, 50), SLOWDOWN_DECEL),
+  "bump_60_20": (60, 20, scc_map(60, 20), SLOWDOWN_DECEL),
   "sla_100_80_in_300m": (100, 80, sla_step(100, 80, 300), 1.5),
-  "curve_100_50_decel1.2": (100, 50, curve(100, 50, 1.2), 1.2),
 }
 
 
 class TestCruiseMinClosedLoop(OpenpilotTestCase):
-  def test_scc_map_slowdown_arrives_at_its_speed(self):
-    start, target, (fn, d), _ = CASES["scc_map_100_60_decel0.6"]
-    arrive, _, _ = run(lp.A_CRUISE_MIN, start, fn, d)
-    self.assertLessEqual(arrive, target + ARRIVAL_MARGIN_KPH)
+  def test_every_slowdown_arrives_at_its_speed(self):
+    for name, (start, target, (fn, d), _) in CASES.items():
+      with self.subTest(name):
+        arrive, _, _ = run(lp.A_CRUISE_MIN, start, fn, d)
+        self.assertLessEqual(arrive, target + ARRIVAL_MARGIN_KPH)
 
   def test_upstream_curve_braking_yields_to_an_active_scc(self):
     CP = CarInterface.get_non_essential_params(CAR.TESLA_MODEL_Y)

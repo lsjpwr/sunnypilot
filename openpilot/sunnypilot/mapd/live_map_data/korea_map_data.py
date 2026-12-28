@@ -63,18 +63,11 @@ KOREA_BUMPS_PATH = os.path.join(KOREA_MAP_DIR, "korea_bumps.sqlite")
 # the setting would silently do nothing.
 BUMP_SPEED_RANGE = (20, 40)
 
-# m, how far before a camera to be at its limit. Bounds, not the default -- that lives in
-# params_keys.h, like the bump speed's.
-CAMERA_MARGIN_RANGE = (0, 300)
+# m, how far before a camera to be at its limit: speed detectors often sit tens of metres ahead of the pole.
+CAMERA_MARGIN_M = 50
 # m, how far past a camera known to photograph the rear to keep its limit: it photographs the rear plate after
-# the car has passed. Bounds, like CAMERA_MARGIN_RANGE.
+# the car has passed. Bounds, like BUMP_SPEED_RANGE.
 CAMERA_PASS_HOLD_RANGE = (0, 300)
-# m, how far before a camera to start slowing for it at CAMERA_SLOWDOWN_SPEED. SCC-Map scales the start with
-# the car's speed and caps it at CAMERA_MAX_DISTANCE_M, where cameras come into view; 0 leaves the start to the
-# slowdown strength alone, as before 2026-10-07.
-CAMERA_SLOWDOWN_RANGE = (0, 2000)
-# m/s, the speed KoreaCameraSlowdownDistance is the start at
-CAMERA_SLOWDOWN_SPEED = 100 * CV.KPH_TO_MS
 
 # A 구간단속 section is dropped after this many times its straight-line length, plus the slack:
 # the road winds, but a car that has driven well past that has left the section.
@@ -264,8 +257,6 @@ class KoreaMapData(BaseMapData):
     self.bump_target = 0.  # m/s
     # read_camera_params overwrites these on the first tick, before anything reads them
     self.camera_kinds: frozenset[int] = frozenset(CAMERA_KIND_PARAMS)
-    self.camera_margin = 0
-    self.camera_slowdown_m = 0
     self.camera_pass_hold = 0
     self.camera_exclude: tuple[tuple[float, float], ...] = ()
     self._camera_exclude_raw: str | None = None  # parsed and logged only when it changes
@@ -688,8 +679,6 @@ class KoreaMapData(BaseMapData):
     if CAMERA_SPEED in kinds and not self.params.get_bool("KoreaCameraMobileExclude"):
       kinds.add(CAMERA_MOBILE)
     self.camera_kinds = frozenset(kinds)
-    self.camera_margin = get_sanitize_int_param("KoreaCameraMargin", *CAMERA_MARGIN_RANGE, self.params)
-    self.camera_slowdown_m = get_sanitize_int_param("KoreaCameraSlowdownDistance", *CAMERA_SLOWDOWN_RANGE, self.params)
     self.camera_pass_hold = get_sanitize_int_param("KoreaCameraPassHold", *CAMERA_PASS_HOLD_RANGE, self.params)
     pressed = self.apply_exclude_buttons()
     raw = self.params.get("KoreaCameraExclude") or ""
@@ -756,13 +745,13 @@ class KoreaMapData(BaseMapData):
     self.params.put("KoreaCameraPage", camera_page(self.camera_recent, self.camera_exclude), block=True)
 
   def camera_point(self) -> tuple[float, float, float] | None:
-    """The slowdown camera as an SCC-Map target: its limit, camera_margin metres short of it.
+    """The slowdown camera as an SCC-Map target: its limit, CAMERA_MARGIN_M short of it.
 
     The point is placed once per camera, on the straight line from where the car was when it
     first took that camera, and then stays put, so the distance SCC-Map ramps its target down
     along (map_controller.update_calculations) shrinks steadily as the car closes in. SCC-Map
-    measures straight-line distance too, so the car reaches the limit about camera_margin
-    metres before the camera as the crow flies -- on a winding road that is a little early,
+    measures straight-line distance too, so the car reaches the limit about CAMERA_MARGIN_M
+    before the camera as the crow flies -- on a winding road that is a little early,
     never late.
 
     Inside the margin the point is the car's own position instead: SCC-Map keeps treating a
@@ -779,11 +768,11 @@ class KoreaMapData(BaseMapData):
       return None
     car = self.last_position
     velocity = camera.limit_kph * CV.KPH_TO_MS
-    if camera.distance_m <= self.camera_margin:
+    if camera.distance_m <= CAMERA_MARGIN_M:
       return car.latitude, car.longitude, velocity
-    key = (camera.lat, camera.lon, self.camera_margin)
+    key = (camera.lat, camera.lon)
     if self._camera_anchor is None or self._camera_anchor[0] != key:
-      share = (camera.distance_m - self.camera_margin) / camera.distance_m
+      share = (camera.distance_m - CAMERA_MARGIN_M) / camera.distance_m
       self._camera_anchor = (key, (car.latitude + (camera.lat - car.latitude) * share,
                                    car.longitude + (camera.lon - car.longitude) * share))
     lat, lon = self._camera_anchor[1]
@@ -818,25 +807,21 @@ class KoreaMapData(BaseMapData):
     stale car position) forever -- the car keeps moving, SCC-Map keeps seeing a constant
     distance, and the slowdown never releases.
     """
-    # (lat, lon, velocity, extra keys): a camera's point also says when its slowdown starts -- start_s seconds
-    # before the camera at the car's speed, so camera_slowdown_m out at 100 km/h -- and how far short of the
-    # camera it sits; SCC-Map works out the start and how firmly. Bumps and curves keep the slowdown strength
-    points: list[tuple[float, float, float, dict]] = []
+    points: list[tuple[float, float, float]] = []
     if self.localizer_valid and self.last_position is not None:
       if self.bump_enabled and self.bump is not None:
-        points.append((self.bump.lat, self.bump.lon, self.bump_target, {}))
+        points.append((self.bump.lat, self.bump.lon, self.bump_target))
       camera = self.camera_point()
       if camera is not None:
-        points.append((*camera, {"start_s": self.camera_slowdown_m / CAMERA_SLOWDOWN_SPEED,
-                                 "margin_m": self.camera_margin}))
+        points.append(camera)
       hold = self.pass_hold_point()
       if hold is not None:
-        points.append((*hold, {}))  # no start_s: SCC-Map keeps one camera's ramp, the one ahead's
-      points.extend((*curve, {}) for curve in self.curve_points)
+        points.append(hold)
+      points.extend(self.curve_points)
       points.sort(key=lambda p: self.last_position.distance_to(Coordinate(p[0], p[1])))
 
     self.mem_params.put("MapTargetVelocities", json.dumps(
-      [{"latitude": lat, "longitude": lon, "velocity": velocity, **extra} for lat, lon, velocity, extra in points]))
+      [{"latitude": lat, "longitude": lon, "velocity": velocity} for lat, lon, velocity in points]))
     if self.last_position is not None:
       position = self.last_position.as_dict()
       if self.last_bearing is not None:

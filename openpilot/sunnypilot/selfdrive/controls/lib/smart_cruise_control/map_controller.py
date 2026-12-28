@@ -8,7 +8,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.mapd import MapSource
-from openpilot.sunnypilot.mapd.korea.db import CAMERA_KIND_PARAMS, CAMERA_MAX_DISTANCE_M
+from openpilot.sunnypilot.mapd.korea.db import CAMERA_KIND_PARAMS
 from openpilot.sunnypilot.navd.helpers import coordinate_from_param, Coordinate
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control import MIN_V
 
@@ -27,15 +27,10 @@ TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you rea
                      # time than specified depending on how much of a speed differential there is between v_ego and the
                      # target velocity.
 
-# m/s^2. MapSlowdownDecel bounds. The target comes down along v = sqrt(v_point^2 + 2 * decel * d), so the
-# car eases in early at this decel instead of braking late at the planner's 1.2 m/s^2 cruise cap, which
-# every camera slowdown hit on 2026-10-03.
-SLOWDOWN_DECEL_MIN = 0.5
-SLOWDOWN_DECEL_MAX = 1.2
-# m/s^2. A camera point says when its slowdown starts (start_s: seconds before the camera at the car's speed);
-# the decel is then what takes that speed down to the camera's limit from there, never firmer than
-# MapSlowdownDecel and never softer than this.
-RAMP_DECEL_MIN = 0.05
+# m/s^2. The target comes down to a camera, bump or curve along v = sqrt(v_point^2 + 2 * decel * d), so where a slowdown
+# starts follows from the speed to lose. It stays under the planner's A_CRUISE_MIN (0.5) with room to catch up: closed
+# loop, 0.4 arrives within 1 km/h of the point's speed from 40 to 130 km/h, and 0.5 up to 5 over.
+SLOWDOWN_DECEL = 0.4
 # s: how long the car is carried on from one LastGPSPosition (_carried). mapd writes it once a second (p99 1.03 s,
 # max 1.23 s on 2026-10-17/18); held longer than this, mapd has stalled and the distances hold, as before.
 POSITION_CARRY_MAX_S = 1.5
@@ -91,13 +86,6 @@ class SmartCruiseControlMap:
     self.target_lat = 0.0
     self.target_lon = 0.0
     self.frame = -1
-    # the camera point being slowed for (its lat, lon) and the speed its slowdown is worked out from: the car's
-    # own (or the speed whose start is here, if higher) until the slowdown starts, then held (_camera_allowed)
-    self._camera_key: tuple[float, float] | None = None
-    self._camera_v = 0.
-    self._camera_started = False
-    # the ramp's length, fixed for a camera first seen inside its own start (_camera_allowed); None: from the start
-    self._camera_ramp: float | None = None
     # LastGPSPosition as last read, and how far and for how long the car has gone on from it since (_carried)
     self._position_key: tuple[float, float] | None = None
     self._carried_m = 0.
@@ -105,7 +93,6 @@ class SmartCruiseControlMap:
 
     self.last_position = coordinate_from_param("LastGPSPosition", self.mem_params) or Coordinate(0.0, 0.0)
     self.target_velocities = velocities_from_param("MapTargetVelocities", self.mem_params) or []
-    self.slowdown_decel = self._read_slowdown_decel()
 
   def get_v_target_from_control(self) -> float:
     if self.is_active:
@@ -137,15 +124,9 @@ class SmartCruiseControlMap:
       return any(self.params.get_bool(key) for key in keys)
     return False
 
-  def _read_slowdown_decel(self) -> float:
-    # argument order: a NaN param falls through to the max, the firm slowdown this replaced
-    value = float(self.params.get("MapSlowdownDecel", return_default=True))
-    return max(SLOWDOWN_DECEL_MIN, min(SLOWDOWN_DECEL_MAX, value))
-
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.enabled = self._get_enabled()
-      self.slowdown_decel = self._read_slowdown_decel()
 
   def _carried(self, lat: float, lon: float, bearing: float | None) -> tuple[float, float]:
     """How far north and east the car has gone since mapd wrote this position, along the bearing written with it.
@@ -201,9 +182,8 @@ class SmartCruiseControlMap:
     forward_distances = distances[min_idx:]
 
     # The speed allowed here so that a steady decel still reaches each point's speed TARGET_OFFSET seconds
-    # before the point; the lowest of them is the target. Bumps and curves slow at slowdown_decel, a camera at
-    # what its start works out to (_camera_allowed). A point above the current speed counts too: it keeps the
-    # car from speeding up past what it can shed in time.
+    # before the point; the lowest of them is the target. A point above the current speed counts too: it keeps
+    # the car from speeding up past what it can shed in time.
     min_v = 100.0
     target_lat = 0.0
     target_lon = 0.0
@@ -211,10 +191,7 @@ class SmartCruiseControlMap:
       tv = target_velocity["velocity"]
       if tv <= 0.:
         continue  # no speed to slow to: the old state machine ignored a 0 target too
-      if "start_s" in target_velocity:
-        v_allowed = self._camera_allowed(target_velocity, tv, d)
-      else:
-        v_allowed = allowed_speed(tv, self.slowdown_decel, d)
+      v_allowed = allowed_speed(tv, SLOWDOWN_DECEL, d)
       if v_allowed < min_v:
         min_v = v_allowed
         target_lat, target_lon = target_velocity["latitude"], target_velocity["longitude"]
@@ -222,44 +199,6 @@ class SmartCruiseControlMap:
     self.v_target = min_v
     self.target_lat = target_lat
     self.target_lon = target_lon
-
-  def _camera_allowed(self, point: dict, tv: float, d: float) -> float:
-    """A camera's slowdown starts start_s seconds before it at the car's speed (1 km at 100 km/h by default,
-    capped where cameras come into view) and is as gentle as reaching tv by the point allows: a little too
-    fast eases off over the whole stretch, far too fast starts earlier at MapSlowdownDecel.
-
-    The speed is the car's until the slowdown starts, then held for this camera. Worked out afresh from a
-    speed the slowdown itself lowers, the start would keep moving in with the car and the braking would bunch
-    up at the camera. Not the set speed: under auto SLA the car often runs well under it, and a start worked
-    out from the set speed came late (615 m instead of 1150 m at 115 under a 125 set speed).
-
-    Before the start it is never under the speed whose start is where the car is: slowed by traffic or a red
-    light short of the start, the car may pick up to that speed, as one arriving at it would. Worked out from
-    the lower speed, the slowdown came out at its gentlest and held the car a few km/h over the camera's
-    limit all the way in (39 km/h 650 m before a 30 camera after a red light, 2026-10-09).
-
-    A camera first seen already inside its start, too fast for it, ramps from where it was seen instead: mapd hands
-    over only the nearest camera, so the next one shows up as the car passes the one in front of it, and a turn or
-    an engagement can put the car inside a start too. Ramped from the start, the target stepped down at once and
-    the rest came too soft (60 km/h, a 30 camera seen 190 m before its point: 60 to 45 at once, then 0.24 m/s^2
-    where an even 0.57 would do)."""
-    margin = point.get("margin_m", 0.)
-    if point["start_s"] <= 0.:
-      return allowed_speed(tv, self.slowdown_decel, d)  # no start set: the strength alone, as before 2026-10-07
-    key = (point["latitude"], point["longitude"])
-    if key != self._camera_key:
-      self._camera_key, self._camera_started, self._camera_ramp = key, False, None
-      if self.v_ego > tv and d + margin < min(point["start_s"] * self.v_ego, CAMERA_MAX_DISTANCE_M):
-        self._camera_v, self._camera_started, self._camera_ramp = self.v_ego, True, d
-    if not self._camera_started:
-      self._camera_v = max(self.v_ego, (d + margin) / point["start_s"])
-    start = min(point["start_s"] * self._camera_v, CAMERA_MAX_DISTANCE_M)
-    ramp = self._camera_ramp if self._camera_ramp is not None else max(start - margin, 0.)
-    needed = (self._camera_v ** 2 - tv ** 2) / (2. * max(ramp - tv * TARGET_OFFSET, 1.))
-    v_allowed = allowed_speed(tv, max(RAMP_DECEL_MIN, min(needed, self.slowdown_decel)), d)
-    if v_allowed < self.v_ego:
-      self._camera_started = True  # the slowdown has begun: it holds the car under its own speed
-    return v_allowed
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, TURNING

@@ -417,27 +417,6 @@ sections:
     - type: param
       key: MapDataSource
       equals: 1
-  - key: KoreaCameraMargin
-    widget: option
-    title: Camera Arrival Margin
-    description: Reach the camera's limit about this far before the camera. Speed detectors often sit tens of
-      metres ahead of the pole.
-    min: 0
-    max: 300
-    step: 10
-    unit: m
-    enablement:
-    - type: any
-      conditions:
-      - type: capability
-        field: has_longitudinal_control
-        equals: true
-      - type: capability
-        field: has_icbm
-        equals: true
-    - type: param
-      key: MapDataSource
-      equals: 1
   - key: KoreaCameraPassHold
     widget: option
     title: Camera Pass Hold
@@ -448,50 +427,6 @@ sections:
     max: 300
     step: 10
     unit: m
-    enablement:
-    - type: any
-      conditions:
-      - type: capability
-        field: has_longitudinal_control
-        equals: true
-      - type: capability
-        field: has_icbm
-        equals: true
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: KoreaCameraSlowdownDistance
-    widget: option
-    title: Camera Slowdown Start
-    description: Where to start slowing for a speed camera at 100 km/h. The start moves with your speed (1000 m
-      is 1.2 km at 120 km/h and 600 m at 60 km/h), and the slowdown is as gentle as reaching the limit by the
-      arrival margin allows. Slowdown Strength is the firmest it gets. 0 leaves the start to Slowdown Strength
-      alone.
-    min: 0
-    max: 2000
-    step: 100
-    unit: m
-    enablement:
-    - type: any
-      conditions:
-      - type: capability
-        field: has_longitudinal_control
-        equals: true
-      - type: capability
-        field: has_icbm
-        equals: true
-    - type: param
-      key: MapDataSource
-      equals: 1
-  - key: MapSlowdownDecel
-    widget: option
-    title: Slowdown Strength
-    description: How firmly the car slows for speed bumps and route curves, and the firmest it slows for speed
-      cameras. Lower starts earlier and brakes more gently; 0.6 takes 110 km/h down to 80 over about 14 seconds.
-    min: 0.5
-    max: 1.2
-    step: 0.1
-    unit: m/s²
     enablement:
     - type: any
       conditions:

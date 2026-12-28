@@ -99,9 +99,9 @@ def point_along(route: list[tuple[float, float]], along_m: float) -> tuple[float
   return None
 
 
-# SCC-Map ramps its target down at MapSlowdownDecel (0.5-1.2 m/s^2), which at the gentlest 0.5 takes
-# about 1.2 km to bring 125 km/h down to the 20 km/h floor; a curve seen later than its ramp needs
-# steps the target down and the planner brakes at its 1.2 cap. A far curve costs nothing: its ramp
+# SCC-Map ramps its target down at SLOWDOWN_DECEL (0.4 m/s^2), which takes about 1.5 km to bring
+# 125 km/h down to the 20 km/h floor; a curve seen later than its ramp needs steps the target down
+# and the planner brakes at its 0.5 cap. A far curve costs nothing: its ramp
 # speed sits far above the set speed until the car is close.
 CURVE_HORIZON_M = 2000.
 # SCC-Map ramps on the straight-line distance to a point, but the horizon above is along the route. A

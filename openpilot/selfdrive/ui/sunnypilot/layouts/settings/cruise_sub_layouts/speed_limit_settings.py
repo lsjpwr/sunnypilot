@@ -134,24 +134,6 @@ class SpeedLimitSettingsLayout(Widget):
 
     self._camera_kinds = (self._camera_speed, self._camera_section, self._camera_mobile)
 
-    self._camera_margin = option_item_sp(
-      title=lambda: tr("Camera Arrival Margin"),
-      param="KoreaCameraMargin",
-      min_value=0, max_value=300, value_change_step=10,
-      description=tr("Reach the camera's limit about this far before the camera. Speed detectors " +
-                     "often sit tens of metres ahead of the pole."),
-      label_callback=lambda value: f"{value} m")
-
-    self._camera_slowdown = option_item_sp(
-      title=lambda: tr("Camera Slowdown Start"),
-      param="KoreaCameraSlowdownDistance",
-      min_value=0, max_value=2000, value_change_step=100,
-      description=tr("Where to start slowing for a speed camera at 100 km/h. The start moves with your speed " +
-                     "(1000 m is 1.2 km at 120 km/h and 600 m at 60 km/h), and the slowdown is as gentle as " +
-                     "reaching the limit by the arrival margin allows. Slowdown Strength is the firmest it gets. " +
-                     "0 leaves the start to Slowdown Strength alone."),
-      label_callback=lambda value: f"{value} m")
-
     self._speed_bump = toggle_item_sp(
       title=lambda: tr("Speed Bump Slowdown"),
       description=tr("Slow down for speed bumps. They come from the phone app while it is connected, and " +
@@ -199,8 +181,6 @@ class SpeedLimitSettingsLayout(Widget):
       self._external_nav,
       self._api_key,
       *self._camera_kinds,
-      self._camera_margin,
-      self._camera_slowdown,
       self._speed_bump,
       self._bump_speed,
       self._auto_download,
@@ -286,12 +266,9 @@ class SpeedLimitSettingsLayout(Widget):
     self._bump_speed.action_item.set_enabled(bump_on)
 
     # The camera toggles are not gated on longitudinal control: cameras that are off also leave
-    # the speed limit ahead sign, which every car shows. The margin and the slowdown start only
-    # move the SCC-Map slowdown, so they get the same gate as Speed Bump Slowdown.
+    # the speed limit ahead sign, which every car shows.
     for toggle in self._camera_kinds:
       toggle.action_item.set_enabled(is_korea)
-    self._camera_margin.action_item.set_enabled(is_korea and has_long_or_icbm)
-    self._camera_slowdown.action_item.set_enabled(is_korea and has_long_or_icbm)
 
     speed_limit_mode_param = ui_state.params.get("SpeedLimitMode", return_default=True)
     if ui_state.CP is not None and ui_state.CP_SP is not None:
