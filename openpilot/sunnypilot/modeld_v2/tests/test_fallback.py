@@ -48,7 +48,7 @@ def model_output():
   return output
 
 
-def run_model_process(tmp_path, monkeypatch, *, small=False, fail_big=False):
+def run_model_process(tmp_path, monkeypatch, *, small=False, fail_big=False, blendful=False):
   params = Params()
   for source, smooth in [('chestnut', '1.0')] + ([('qcom', '0.5')] if small else []):
     name = source + '.pkl'
@@ -63,7 +63,7 @@ def run_model_process(tmp_path, monkeypatch, *, small=False, fail_big=False):
     }, block=True)
   cp = modeld_module.car.CarParams(brand='tesla', longitudinalActuatorDelay=0.2)
   params.put('CarParams', cp.to_bytes(), block=True)
-  params.put_bool('Blendful', True, block=True)
+  params.put_bool('Blendful', blendful, block=True)
   monkeypatch.setattr(hw.Paths, 'model_root', staticmethod(lambda: str(tmp_path)))
   monkeypatch.setattr(model_helpers, 'chestnut_present', lambda: True)
   monkeypatch.setattr(modeld_module, 'chestnut_present', lambda: True)
@@ -143,10 +143,13 @@ class TestFallback(OpenpilotTestCase):
     params, models, _ = run_model_process(tmp_path, monkeypatch)
     assert len(models) == 1 and models[0].modelV2.big
     assert params.get_bool('ChestnutActive')
-    assert params.get_bool('Blendful')
-    assert models[0].modelV2.action.desiredCurvature == 0., 'Persisted Blendful must not alter model steering'
+    assert models[0].modelV2.action.desiredCurvature == 0., "with Blendful off the model's own steering goes out"
 
-  def test_runtime_fallback_uses_small_model_delay_and_disables_blendful(self, tmp_path, monkeypatch):
+  def test_blendful_toggle_steers_toward_the_lane_center(self, tmp_path, monkeypatch):
+    _, models, _ = run_model_process(tmp_path, monkeypatch, blendful=True)
+    assert models[0].modelV2.action.desiredCurvature != 0.
+
+  def test_runtime_fallback_uses_small_model_delay(self, tmp_path, monkeypatch):
     params, models, delays = run_model_process(tmp_path, monkeypatch, small=True, fail_big=True)
     assert [msg.modelV2.big for msg in models] == [True, False]
     assert not params.get_bool('ChestnutActive')
