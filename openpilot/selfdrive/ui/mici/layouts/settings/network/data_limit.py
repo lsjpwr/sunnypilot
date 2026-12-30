@@ -59,7 +59,7 @@ def data_limit_buttons() -> list[NumberButton]:
                  prefill=lambda: f"{limit():g}" if limit() else "",
                  parse=lambda t: parse_gb(t) if t else 0.,
                  save=lambda gb: params.put("CellularDataLimit", gb),
-                 description="Take the SIM offline until the next reset day once the hotspot and the device have used this much."),
+                 description="Cut the hotspot's internet until the next reset day once it and the device have used this much. The device stays online."),
     NumberButton("data used", "GB used, 0 = start over",
                  shown=lambda: f"{used():.1f}" + (f" / {limit():g} GB" if limit() else " GB"),
                  prefill=lambda: "",

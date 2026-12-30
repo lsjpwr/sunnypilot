@@ -4,11 +4,13 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-A monthly limit on what the comma's SIM carries: the hotspot's clients and the comma itself, up and down.
+Counts what the comma's SIM carries in a month, the hotspot's clients and the comma itself, up and down, and cuts the
+hotspot at the driver's limit.
 
 AGNOS's modem.py dials the SIM as ppp0 and publishes its byte counters in /dev/shm/modem. They start from 0 on
-every dial, so the running count is kept in CellularDataUsage. At the limit everything leaving on ppp0 is dropped,
-which leaves the hotspot's own Wi-Fi up. hardwared runs this every 10 s, so the SIM can go over by that much.
+every dial, so the running count is kept in CellularDataUsage. At the limit what the hotspot's clients send out on ppp0
+is dropped. The hotspot's Wi-Fi stays up, and so does the comma's own internet (Tailscale, uploads), which goes on being
+counted past the limit. hardwared runs this every 10 s, so the hotspot can go over by that much.
 """
 import calendar
 import hashlib
@@ -27,13 +29,13 @@ WARN_AT = 0.8  # of the limit
 SAVE_S = 60.  # a param write is two fsyncs. A power cut loses at most this much of the count
 
 # mangle, not filter: NetworkManager puts its hotspot rules on top of filter FORWARD each time the hotspot starts,
-# and they accept. POSTROUTING sees the hotspot's packets and the comma's own.
-DROP_RULE = ("POSTROUTING", "-o", "ppp0", "-j", "DROP")
+# and they accept. FORWARD sees only the hotspot's packets: the comma's own go through OUTPUT.
+DROP_RULE = ("FORWARD", "-o", "ppp0", "-j", "DROP")
 KST = timezone(timedelta(hours=9))  # Korea keeps UTC+9 all year
 
 
-def cut_sim(cut: bool) -> None:
-  """Drop everything leaving on the SIM, or stop dropping it. A reboot clears the rule."""
+def cut_hotspot(cut: bool) -> None:
+  """Drop what the hotspot's clients send out on the SIM, or stop dropping it. A reboot clears the rule."""
   def iptables(action: str) -> subprocess.CompletedProcess:
     return subprocess.run(["sudo", "iptables", "-w", "5", "-t", "mangle", action, *DROP_RULE], capture_output=True, timeout=10)
 
@@ -42,7 +44,7 @@ def cut_sim(cut: bool) -> None:
     check.check_returncode()
   if cut != (check.returncode == 0):
     iptables("-I" if cut else "-D").check_returncode()
-    cloudlog.warning(f"cellular_limit: SIM {'cut' if cut else 'restored'}")
+    cloudlog.warning(f"cellular_limit: hotspot {'cut' if cut else 'restored'}")
 
 
 def korean_today() -> date | None:
@@ -60,7 +62,7 @@ def period_start(today: date, day: int) -> date:
 
 
 class CellularLimit:
-  def __init__(self, cut: Callable[[bool], None] = cut_sim, today: Callable[[], date | None] = korean_today):
+  def __init__(self, cut: Callable[[bool], None] = cut_hotspot, today: Callable[[], date | None] = korean_today):
     self._params = Params()
     self._cut = cut
     self._today = today
@@ -72,9 +74,9 @@ class CellularLimit:
 
   def _alert_text(self, limit: float, over: bool) -> str:
     if over:
-      return "Cellular data limit reached. The SIM is offline until the next reset day. To use it sooner, raise the data limit in network settings."
+      return "Cellular data limit reached. The hotspot has no internet until the next reset day. To use it sooner, raise the data limit in network settings."
     if 0 < limit * WARN_AT <= self._state["used"]:
-      return f"Cellular data at {WARN_AT:.0%} of the limit. The SIM goes offline at {limit / GB:g} GB."
+      return f"Cellular data at {WARN_AT:.0%} of the limit. The hotspot loses internet at {limit / GB:g} GB."
     return ""
 
   def save(self) -> None:

@@ -63,7 +63,7 @@ class TestCellularLimit(OpenpilotTestCase):
     self.modem(26)
     self.assertEqual(self.used_mb(), 196)
 
-  def test_the_limit_cuts_the_sim_until_it_is_raised_or_switched_off(self):
+  def test_the_limit_cuts_the_hotspot_until_it_is_raised_or_switched_off(self):
     self.modem(2000)
     self.assertFalse(self.cut)  # no limit unless one is set
 
@@ -88,6 +88,15 @@ class TestCellularLimit(OpenpilotTestCase):
     self.params.put("CellularDataLimit", 0., block=True)
     self.modem(0)
     self.assertFalse(self.cut)
+
+  def test_what_the_comma_uses_after_the_cut_is_counted(self):
+    self.params.put("CellularDataLimit", 1., block=True)
+    self.modem(1000)
+    self.assertTrue(self.cut)
+
+    self.modem(1100, 50)  # the comma itself stays online
+    self.assertEqual(self.used_mb(), 1150)
+    self.assertTrue(self.cut)
 
   def test_a_cut_that_failed_or_was_left_over_is_put_right(self):
     self.params.put("CellularDataLimit", 1., block=True)
