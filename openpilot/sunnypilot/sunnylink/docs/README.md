@@ -10,6 +10,7 @@
 | `settings_ui_src/pages/vehicle.yaml` | Per-brand settings page (`kind: vehicle`). Each brand is a section. | Adding/changing a vehicle-specific setting. |
 | `settings_ui_src/_macros.yaml` | Named rule fragments referenced via `{$ref: "#/macros/<name>"}`. | Adding a reusable rule (e.g. a new platform gate). |
 | **`settings_ui.json`** | **Generated from src tree by `compile_settings_ui.py`. Do not edit by hand.** | Never. Compiler emits it; frontend reads it. |
+| `settings_ui_ko.json` | English text -> Korean text. sunnylinkd applies it while `SunnylinkLanguage` is 0. | Adding or rewording any text of a page. |
 
 Pages today: `steering, cruise, display, visuals, toggles, device, software, developer, models, vehicle` (10).
 
@@ -557,7 +558,7 @@ Cut the item block from one page YAML, paste into the target page's section. Com
 
 ### Change display text
 
-Edit `title:` or `description:` in the page YAML and recompile to regenerate `settings_ui.json`.
+Edit `title:` or `description:` in the page YAML and recompile to regenerate `settings_ui.json`. Then give the new text its Korean in `settings_ui_ko.json` and drop the old one; `test_settings_korean.py` lists what is missing or left over.
 
 ### Reorder sections, sub-panels, and items
 

@@ -20,6 +20,8 @@ from openpilot.sunnypilot.sunnylink.capabilities import CAPABILITY_FIELDS, CAPAB
 SCHEMA_VERSION = "1.0"
 _DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFINITION_PATH = os.path.join(_DIR, "settings_ui.json")
+KOREAN_PATH = os.path.join(_DIR, "settings_ui_ko.json")  # English text -> Korean text
+TEXT_FIELDS = ("title", "label", "description", "details", "unit")
 TORQUE_VERSIONS_PATH = os.path.normpath(
   os.path.join(_DIR, "..", "selfdrive", "controls", "lib", "latcontrol_torque_versions.json")
 )
@@ -79,7 +81,32 @@ def _load_definition() -> dict:
   return schema
 
 
+def _map_text(node, fn: Callable[[str], str]) -> None:
+  """Replace every title, label, description and unit with fn(text), in place."""
+  if isinstance(node, list):
+    for child in node:
+      _map_text(child, fn)
+  elif isinstance(node, dict):
+    for key, value in node.items():
+      if isinstance(value, str):
+        if key in TEXT_FIELDS:
+          node[key] = fn(value)
+      elif key == "values":  # title_param_suffix
+        node[key] = {param: fn(text) for param, text in value.items()}
+      else:
+        _map_text(value, fn)
+
+
 # Public API
+def localize(schema: dict) -> dict:
+  """The schema in the language SunnylinkLanguage picks. A text without Korean stays English."""
+  if Params().get("SunnylinkLanguage", return_default=True) == 0:
+    with open(KOREAN_PATH, encoding="utf-8") as f:
+      korean = json.load(f)
+    _map_text(schema, lambda text: korean.get(text, text))
+  return schema
+
+
 def generate_schema() -> dict:
   """Return the settings_ui.json content augmented with runtime metadata.
 

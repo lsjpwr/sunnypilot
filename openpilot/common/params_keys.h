@@ -234,6 +234,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SunnylinkDongleId", {PERSISTENT, STRING}},
     {"SunnylinkdPid", {PERSISTENT, INT}},
     {"SunnylinkEnabled", {PERSISTENT, BOOL, "0"}},
+    {"SunnylinkLanguage", {PERSISTENT | BACKUP, INT, "0"}},             // sunnylink 설정 페이지 언어: 0 한국어, 1 English (settings_ui_ko.json)
     {"SunnylinkTempFault", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL, "0"}},
     {"SunnylinkAllowSensitiveWrite", {PERSISTENT, BOOL, "0"}},
 

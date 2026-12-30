@@ -1646,7 +1646,7 @@
               "options": [
                 {
                   "value": 0,
-                  "label": "Always On"
+                  "label": "No Delay"
                 },
                 {
                   "value": 3,
@@ -2251,6 +2251,27 @@
               "key": "LanguageSetting",
               "widget": "info",
               "title": "Language"
+            },
+            {
+              "key": "SunnylinkLanguage",
+              "widget": "multiple_button",
+              "title": "sunnylink Language",
+              "description": "The language of this settings page. The language of the device's own screen stays the same. Refresh the page after a change to see it at once.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "\ud55c\uad6d\uc5b4"
+                },
+                {
+                  "value": 1,
+                  "label": "English"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "not_engaged"
+                }
+              ]
             }
           ]
         }

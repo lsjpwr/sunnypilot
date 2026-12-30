@@ -65,3 +65,15 @@ sections:
   - key: LanguageSetting
     widget: info
     title: Language
+  - key: SunnylinkLanguage
+    widget: multiple_button
+    title: sunnylink Language
+    description: The language of this settings page. The language of the device's own screen stays the same. Refresh
+      the page after a change to see it at once.
+    options:
+    - value: 0
+      label: 한국어
+    - value: 1
+      label: English
+    enablement:
+    - $ref: '#/macros/not_engaged'
